@@ -150,29 +150,7 @@ public sealed partial class AppEditorDialog : ContentDialog
                 return;
             }
 
-            var loaded = await Task.Run(() =>
-            {
-                var master = ImagePipeline.LoadMaster(path, out var error);
-                return (Master: master, Error: error);
-            });
-
-            if (loaded.Master is null)
-            {
-                ErrorNotice.Message = "无法读取该图片：" + (loaded.Error ?? "格式不受支持");
-                ErrorNotice.IsOpen = true;
-                return;
-            }
-
-            ErrorNotice.IsOpen = false;
-            _master = loaded.Master;
-            _sourcePath = path;
-            SourceFileText.Text = path;
-            ClearButton.IsEnabled = true;
-
-            var preview = ImagePipeline.EncodePng(ImagePipeline.RenderSquare(loaded.Master, 128));
-            HeaderIcon.Source = await ImageHelper.FromPngAsync(preview);
-
-            await RenderPreviewsAsync();
+            await ApplyIconAsync(path);
         }
         catch (Exception ex)
         {
@@ -180,6 +158,76 @@ public sealed partial class AppEditorDialog : ContentDialog
             ErrorNotice.Message = "选择图片失败：" + ex.Message;
             ErrorNotice.IsOpen = true;
         }
+    }
+
+    /// <summary>展开 / 收起在线图标面板；第一次展开时按当前应用自动搜一次。</summary>
+    private void OnOnlineClick(object sender, RoutedEventArgs e)
+    {
+        var showing = OnlinePicker.Visibility == Visibility.Visible;
+        if (showing)
+        {
+            HideOnlinePicker();
+            return;
+        }
+
+        IconTail.Visibility = Visibility.Collapsed;
+        NameSection.Visibility = Visibility.Collapsed;
+        SourceFileText.Visibility = Visibility.Collapsed;
+        OnlinePicker.Visibility = Visibility.Visible;
+        OnlinePicker.Initialize(_app);
+        FluentMotion.FadeSlideIn(OnlinePicker, 0, 0, 8);
+    }
+
+    private void HideOnlinePicker()
+    {
+        OnlinePicker.Visibility = Visibility.Collapsed;
+        IconTail.Visibility = Visibility.Visible;
+        NameSection.Visibility = Visibility.Visible;
+        SourceFileText.Visibility = Visibility.Visible;
+    }
+
+    private async void OnOnlineIconChosen(object? sender, string path)
+    {
+        try
+        {
+            await ApplyIconAsync(path);
+            SourceFileText.Text = "来自在线图标：选中的图标已放在缓存目录，点「应用」后写入开始菜单。";
+        }
+        catch (Exception ex)
+        {
+            StartupDiagnostics.Write(ex);
+            ErrorNotice.Message = "载入在线图标失败：" + ex.Message;
+            ErrorNotice.IsOpen = true;
+        }
+    }
+
+    /// <summary>选定一张图（本地文件或已下载的在线图标）后统一走这里：解码、预览、记录来源。</summary>
+    private async Task ApplyIconAsync(string path)
+    {
+        var loaded = await Task.Run(() =>
+        {
+            var master = ImagePipeline.LoadMaster(path, out var error);
+            return (Master: master, Error: error);
+        });
+
+        if (loaded.Master is null)
+        {
+            ErrorNotice.Message = "无法读取该图片：" + (loaded.Error ?? "格式不受支持");
+            ErrorNotice.IsOpen = true;
+            return;
+        }
+
+        ErrorNotice.IsOpen = false;
+        _master = loaded.Master;
+        _sourcePath = path;
+        SourceFileText.Text = path;
+        ClearButton.IsEnabled = true;
+        HideOnlinePicker();
+
+        var preview = ImagePipeline.EncodePng(ImagePipeline.RenderSquare(loaded.Master, 128));
+        HeaderIcon.Source = await ImageHelper.FromPngAsync(preview);
+
+        await RenderPreviewsAsync();
     }
 
     private async void OnClearClick(object sender, RoutedEventArgs e)

@@ -111,6 +111,36 @@ public static class ImagePipeline
     {
         var svg = new SKSvg();
         svg.Load(path);
+        return DrawSvg(svg, size);
+    }
+
+    /// <summary>
+    /// 直接从 SVG 字节流渲染（在线图标缩略图用，避免为每张图写一个临时文件）。
+    /// 解码失败返回 null，由调用方显示占位。
+    /// </summary>
+    public static RasterImage? RenderSvgBytes(byte[] svgBytes, int size)
+    {
+        if (svgBytes is null || svgBytes.Length == 0 || size <= 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var stream = new MemoryStream(svgBytes, writable: false);
+            var svg = new SKSvg();
+            svg.Load(stream);
+            return DrawSvg(svg, size);
+        }
+        catch (Exception ex)
+        {
+            StartupDiagnostics.Write(ex);
+            return null;
+        }
+    }
+
+    private static RasterImage? DrawSvg(SKSvg svg, int size)
+    {
         var picture = svg.Picture;
         if (picture is null)
         {

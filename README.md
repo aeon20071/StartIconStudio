@@ -25,6 +25,7 @@
 | --- | --- |
 | 扫描开始菜单 | 当前用户 + 所有用户的 `.lnk`，实测 224 项（隐藏卸载/帮助类条目后显示 204 项） |
 | 替换图标 | 支持 PNG / ICO / SVG / JPG / BMP / GIF / WebP，自动生成 **16/20/24/32/40/48/64/96/128/256** 十种尺寸的 `.ico` |
+| 在线查找图标 | 在编辑框里点「在线查找图标」，按 exe 名 / 发行方 / 显示名自动搜：Iconify 聚合的 200+ 开源图标集（Simple Icons、Logos、Devicon、Skill Icons、Fluent…），点一下就能换 |
 | 修改名称 | 就地重命名 `.lnk` 文件名，开始菜单立即显示新名字 |
 | 图标包一键替换 | 选一个文件夹或 `.zip`，按 `pack.json` 规则或文件名自动匹配，一次换一整套 |
 | 整理 | 自动找出不同位置重复的快捷方式与卸载残留入口，可逐条删除或一键清理（进回收站，可还原） |
@@ -89,6 +90,29 @@
 - **卸载入口** —— 名称或目标 exe 命中 `卸载 / uninstall / unins / unwise / remove program / 添加或删除程序` 的条目，平时用不到，需要卸载时从「设置 → 应用」也能进。
 
 删除前必须过一次醒目确认（红色警示 + 危险按钮 + 完整文件清单），删除走 `SHFileOperation` 进**回收站**，可直接还原；正在被自定义记录引用的快捷方式会被跳过并提示，避免破坏还原链。程序本体不受影响。
+
+## 在线查找图标
+
+编辑某一条目时点「在线查找图标」，面板会先用目标 exe 名自动搜一次（例如 `chrome.exe` → `chrome`），没命中就换「发行方」「显示名」再试：
+
+- **数据源**：Iconify 公开接口（免注册、无 key），聚合 Simple Icons、Logos、Devicon、Skill Icons、Fluent、Tabler 等 200+ 开源图标集，返回 SVG，直接进现有光栅化管线生成多尺寸 `.ico`。
+- **取图方式**：按图标集用 `/prefix.json?icons=a,b,c` **批量取**（一次一个集合，64 个候选通常十几个请求），不在页面上逐张点 `.svg`，避免被限流（429）。
+- **去重**：不同集合里画法一样的同一个 logo 会被去掉，只留排序最靠前的那一张（品牌彩色集合优先），一屏里不堆“看起来一样”的图。
+- **单色可换色**：原色 / 白色 / 黑色 / 冰蓝 / 暖橙；单色图标的 `currentColor` 在本地替换，缩略图按当前主题正文色渲染，深色主题下也看得清。
+- **igoutu.cn / macosicons**：这两个站没有可用的开放接口（实测一律 403/404/405），所以做成「在网站中搜索」——按钮把当前关键词带过去打开站点；看中的图复制图片地址，回到面板点「粘贴链接」直接拉进来替换。
+- 系统代理自动生效（读 `HTTPS_PROXY`，再读 Internet 选项里的注册表设置），公司/校园网走代理也能用。
+
+## GitHub Actions
+
+`.github/workflows/build.yml`：
+
+- 推 `main` / 开 PR：只构建 + 上传工件（zip 保留 14 天），用来先看结果。
+- 推 `v*` 标签：构建完成后自动 `gh release create`，把 `StartIconStudio-<版本>-win-x64.zip` 和 SHA256 一起发到 Release。
+
+```powershell
+git tag v1.1.0
+git push origin v1.1.0     # 触发流水线，产出 Release
+```
 
 ## 数据与安全
 
@@ -173,6 +197,8 @@ src\StartIconStudio\
 │   ├── CustomizeService.cs    应用到开始菜单 / 还原
 │   ├── CleanupService.cs      重复与卸载入口扫描、回收站删除
 │   ├── IconPackService.cs     图标包解析（文件夹 / .zip / pack.json）与匹配
+│   ├── IconSearchService.cs  在线图标搜索（Iconify 批量取图、缓存、换色）
+│   ├── NetClient.cs           代理感知的 HttpClient
 │   ├── AppPaths.cs            引导目录与可切换数据目录
 │   ├── AppSettings.cs         设置持久化
 │   ├── DataRootService.cs     数据目录迁移
@@ -180,7 +206,9 @@ src\StartIconStudio\
 │   ├── CommandLine.cs         --list / --apply / --revert / --pack
 │   └── ShellInterop.cs        窗口句柄、文件/文件夹选择器、提权、回收站、Shell 刷新
 ├── Views\                     AppsPage / CleanupPage / IconPackPage / IconStudioPage / BackupsPage / SettingsPage
-└── Dialogs\AppEditorDialog    编辑对话框
+└── Dialogs\
+    ├── AppEditorDialog         编辑对话框（含在线查找图标面板）
+    └── OnlineIconPicker        在线图标结果网格、换色、粘贴链接
 tools\
 ├── build.ps1                  构建 + 发布到 App\ + 生成根目录快捷方式
 └── make-ico.ps1               生成 app.ico（应用自身图标）
@@ -189,6 +217,7 @@ tools\
 ## 已知限制
 
 - 只管理桌面程序；应用商店 / MSIX / AUMID 条目不显示（原因见上）。
+- 在线图标搜索依赖 Iconify 公开接口；igoutu.cn / macosicons 没有开放 API，只能“在网站中搜索 + 粘贴图片链接”。
 - 开始菜单里真实存在的同名 `.lnk`（例如同一程序在用户目录和它的子文件夹下各一份）会如实列出，第二行说明里附上所在文件夹以便区分。
 - 修改图标后如果开始菜单仍显示旧图，可在设置页「刷新开始菜单显示」广播一次 Shell 通知。
 - 图标包一键替换按“全部命中项”执行，暂不支持只应用选中行。

@@ -1,0 +1,100 @@
+name: build
+
+# 推 tag（v*）时构建并自动发 Release；推 main / PR 时只做构建与工件，方便先看结果。
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 安装 .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: 缓存 NuGet
+        uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\NuGet\Cache
+          key: nuget-${{ runner.os }}-${{ hashFiles('src/**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: 计算版本号
+        id: ver
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $v = $env:GITHUB_REF_NAME.TrimStart('v')
+          } else {
+            $v = "0.0.0-dev.$env:GITHUB_RUN_NUMBER"
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "版本：$v"
+
+      - name: 发布（自包含 win-x64）
+        shell: pwsh
+        run: |
+          dotnet publish src\StartIconStudio\StartIconStudio.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:Version=${{ steps.ver.outputs.version }} `
+            -o App --nologo
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失败" }
+          Copy-Item README.md App\README.md -Force
+
+      - name: 打包 zip
+        id: pack
+        shell: pwsh
+        run: |
+          $zip = "StartIconStudio-${{ steps.ver.outputs.version }}-win-x64.zip"
+          Compress-Archive -Path App\* -DestinationPath $zip -CompressionLevel Optimal
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          $mb = [math]::Round((Get-Item $zip).Length / 1MB, 1)
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+          Write-Host "$zip · $mb MB · SHA256 $hash"
+
+      - name: 上传工件
+        uses: actions/upload-artifact@v4
+        with:
+          name: StartIconStudio-${{ steps.ver.outputs.version }}-win-x64
+          path: ${{ steps.pack.outputs.zip }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: 发布 Release（仅 tag）
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $notes = @"
+          自包含运行时（含 .NET 8 与 Windows App SDK），解压后双击 ``StartIconStudio.exe`` 即可，无需安装运行时。
+
+          - 版本：${{ steps.ver.outputs.version }}
+          - 文件：``${{ steps.pack.outputs.zip }}``
+          - SHA256：``${{ steps.pack.outputs.sha256 }}``
+
+          由 GitHub Actions 在 ``${{ github.sha }}`` 上构建。
+          "@
+          $notes | Set-Content release-notes.md -Encoding utf8
+          gh release create "$env:GITHUB_REF_NAME" "${{ steps.pack.outputs.zip }}" `
+            --title "开始菜单图标工作室 $env:GITHUB_REF_NAME" `
+            --notes-file release-notes.md `
+            --verify-tag
+          if ($LASTEXITCODE -ne 0) { throw "gh release create 失败" }

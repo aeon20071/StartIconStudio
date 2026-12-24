@@ -8,6 +8,8 @@
 
 ## 快速开始
 
+不想编译的话，直接到 [Releases](https://github.com/aeon20071/StartIconStudio/releases) 下载 `StartIconStudio-<版本>-win-x64.zip`，解压后双击 `StartIconStudio.exe` 即可（自包含运行时，不需要装 .NET）。
+
 双击仓库根目录的 **「开始菜单图标工作室.lnk」** 就能启动，不用进 `App\` 找 exe。
 
 > 刚克隆下来时没有 `App\` 和这个 `.lnk`（都在 `.gitignore` 里），先构建一次：

@@ -11,7 +11,6 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <AutoSuggestBox
@@ -24,27 +23,14 @@
                 QuerySubmitted="OnQuerySubmitted"
                 TextChanged="OnSearchTextChanged" />
 
-            <HyperlinkButton
+            <ComboBox
+                x:Name="SourceBox"
                 Grid.Column="1"
+                MinWidth="150"
+                Height="32"
                 VerticalAlignment="Center"
-                Click="OnOpenIcons8"
-                ToolTipService.ToolTip="在 igoutu.cn（Icons8 中文站）里搜索这个名字">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                    <FontIcon FontSize="12" Glyph="&#xE774;" />
-                    <TextBlock Text="igoutu.cn" />
-                </StackPanel>
-            </HyperlinkButton>
-
-            <HyperlinkButton
-                Grid.Column="2"
-                VerticalAlignment="Center"
-                Click="OnOpenMacOsIcons"
-                ToolTipService.ToolTip="在 macosicons 里搜索这个名字">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                    <FontIcon FontSize="12" Glyph="&#xE774;" />
-                    <TextBlock Text="macosicons" />
-                </StackPanel>
-            </HyperlinkButton>
+                SelectionChanged="OnSourceChanged"
+                ToolTipService.ToolTip="切换图标源；「全部来源」会合并各源结果" />
         </Grid>
 
         <Grid ColumnSpacing="12">
@@ -109,7 +95,7 @@
                     <GridView.ItemTemplate>
                         <DataTemplate x:DataType="models:OnlineIcon">
                             <Grid
-                                Width="68"
+                                Width="76"
                                 Padding="1"
                                 RowSpacing="4"
                                 ToolTipService.ToolTip="{x:Bind Detail, Mode=OneWay}">
@@ -206,22 +192,49 @@
             </Button>
         </Grid>
 
-        <Grid
+        <StackPanel
             x:Name="UrlPanel"
-            ColumnSpacing="8"
+            Spacing="8"
             Visibility="Collapsed">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBox
-                x:Name="UrlBox"
-                PlaceholderText="粘贴 igoutu.cn / macosicons 里图标的图片地址（.png / .svg / .ico）" />
-            <Button
-                Grid.Column="1"
-                Click="OnLoadUrlClick"
-                Content="加载" />
-        </Grid>
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox
+                    x:Name="UrlBox"
+                    PlaceholderText="粘贴图片地址（.png / .svg / .ico）" />
+                <Button
+                    Grid.Column="1"
+                    Click="OnLoadUrlClick"
+                    Content="加载" />
+            </Grid>
+
+            <StackPanel Orientation="Horizontal" Spacing="4">
+                <TextBlock
+                    VerticalAlignment="Center"
+                    Style="{StaticResource StudioMetaText}"
+                    Text="想在这两个站里慢慢挑：" />
+                <HyperlinkButton
+                    Padding="4,0"
+                    Click="OnOpenIcons8"
+                    ToolTipService.ToolTip="在 igoutu.cn（Icons8 中文站）里搜索这个名字">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <FontIcon FontSize="11" Glyph="&#xE774;" />
+                        <TextBlock FontSize="12" Text="igoutu.cn" />
+                    </StackPanel>
+                </HyperlinkButton>
+                <HyperlinkButton
+                    Padding="4,0"
+                    Click="OnOpenMacOsIcons"
+                    ToolTipService.ToolTip="在 macosicons 里搜索这个名字">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <FontIcon FontSize="11" Glyph="&#xE774;" />
+                        <TextBlock FontSize="12" Text="macosicons" />
+                    </StackPanel>
+                </HyperlinkButton>
+            </StackPanel>
+        </StackPanel>
 
         <InfoBar
             x:Name="ErrorBar"

@@ -1,27 +1,46 @@
-using System.Text.Json;
+using System.Net.Http;
 using StartIconStudio.Models;
+using StartIconStudio.Services.IconSources;
 
 namespace StartIconStudio.Services;
 
 /// <summary>
-/// 在线图标搜索。
-/// 数据源用 Iconify 的公开接口（免注册、无 key），它聚合了 Simple Icons、Logos、Devicon、
-/// Skill Icons、Fluent、Tabler 等 200 多个开源图标集：查品牌标志和查通用符号都能命中，
-/// 返回 SVG，正好能直接喂给现有的 ImagePipeline（支持 SVG 光栅化）生成多尺寸 ICO。
-/// igoutu.cn / macosicons.com 这类站点没有开放接口（会 403），用“在网站中搜索”按钮把关键词带过去，
-/// 再用“粘贴图标链接”把看中的图拉回来。
+/// 在线图标搜索的总调度：把几个源的结果合并、按相关度交错排列，
+/// 再统一取原图（SVG 光栅化 / 位图直接解码），最后落盘交给 ImagePipeline。
 /// </summary>
 public static class IconSearchService
 {
-    private const string ApiRoot = "https://api.iconify.design";
+    /// <summary>“全部”在下拉框里的占位 id。</summary>
+    public const string AllSourcesId = "";
 
-    /// <summary>排序偏好：品牌彩色标志优先，其次是常见 UI 图标集。</summary>
-    private static readonly string[] PreferredPrefixes =
+    private static readonly IconifySource Iconify = new();
+
+    private static readonly IconSource[] AllSources =
     {
-        "logos", "devicon", "skill-icons", "simple-icons", "cib",
-        "fluent-emoji-flat", "flat-color-icons", "noto",
-        "fluent", "ph", "tabler", "mdi", "material-symbols", "ri", "solar",
+        // 顺序有讲究：真实应用 logo（Dashboard / selfh.st / App Store）排在前面，
+        // Iconify 那种一套里十几个单色变体的放最后，“全部来源”下第一屏才像应用图标。
+        new RepoIconSource(
+            "dashboard",
+            "Dashboard Icons",
+            "4000+ 应用与服务图标 · SVG",
+            "homarr-labs/dashboard-icons",
+            "main",
+            "svg",
+            "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@main/svg"),
+        new RepoIconSource(
+            "selfhst",
+            "selfh.st 图标库",
+            "7700+ 应用图标 · SVG",
+            "selfhst/icons",
+            "main",
+            "svg",
+            "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg"),
+        new AppStoreIconSource(),
+        Iconify,
     };
+
+    /// <summary>下拉框里的源列表。</summary>
+    public static IReadOnlyList<IconSource> Sources => AllSources;
 
     public static string CacheDirectory
     {
@@ -32,6 +51,9 @@ public static class IconSearchService
             return dir;
         }
     }
+
+    /// <summary>搜索结果缓存（key 为 图标 FullName + 尺寸），同一批图不重复下载。</summary>
+    private static readonly Dictionary<string, byte[]> ContentCache = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>只有一个域名主体、没有页面路径时用它做搜索词：chrome.exe → chrome。</summary>
     public static IReadOnlyList<string> BuildQueries(StartApp app)
@@ -75,174 +97,30 @@ public static class IconSearchService
         return list.Take(4).ToList();
     }
 
-    /// <summary>按关键词搜索，返回按“品牌优先 + 名称贴合度”排好序的结果。</summary>
-    public static async Task<List<OnlineIcon>> SearchAsync(string query, CancellationToken token)
+    /// <summary>
+    /// 搜索。sourceId 为空表示“全部”：各源并行搜，再按名次交错合并，
+    /// 这样每个源都有机会出现在第一屏，而不是被一个大源全部占满。
+    /// </summary>
+    public static async Task<List<OnlineIcon>> SearchAsync(
+        string query,
+        string? sourceId,
+        int limit,
+        CancellationToken token)
     {
         if (string.IsNullOrWhiteSpace(query))
         {
             return new List<OnlineIcon>();
         }
 
-        var url = $"{ApiRoot}/search?query={Uri.EscapeDataString(query.Trim())}&limit=64";
-        var json = await NetClient.Instance.GetStringAsync(url, token);
+        var selected = string.IsNullOrEmpty(sourceId)
+            ? AllSources
+            : AllSources.Where(s => string.Equals(s.Id, sourceId, StringComparison.OrdinalIgnoreCase)).ToArray();
 
-        using var document = JsonDocument.Parse(json);
-        var root = document.RootElement;
-
-        // collections 里带 palette 标记：true = 彩色图标，false = 单色（可换色）。
-        var palettes = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-        if (root.TryGetProperty("collections", out var collections) &&
-            collections.ValueKind == JsonValueKind.Object)
+        var tasks = selected.Select(async source =>
         {
-            foreach (var collection in collections.EnumerateObject())
-            {
-                var isPalette = collection.Value.TryGetProperty("palette", out var palette) &&
-                    palette.ValueKind == JsonValueKind.True;
-                palettes[collection.Name] = isPalette;
-
-                if (collection.Value.TryGetProperty("name", out var name) &&
-                    name.ValueKind == JsonValueKind.String)
-                {
-                    names[collection.Name] = name.GetString() ?? collection.Name;
-                }
-            }
-        }
-
-        if (!root.TryGetProperty("icons", out var icons) || icons.ValueKind != JsonValueKind.Array)
-        {
-            return new List<OnlineIcon>();
-        }
-
-        var keyword = query.Trim().ToLowerInvariant();
-        var results = new List<(OnlineIcon Icon, int Score)>();
-
-        foreach (var entry in icons.EnumerateArray())
-        {
-            var full = entry.GetString();
-            if (string.IsNullOrEmpty(full))
-            {
-                continue;
-            }
-
-            var split = full.IndexOf(':');
-            if (split <= 0 || split == full.Length - 1)
-            {
-                continue;
-            }
-
-            var prefix = full[..split];
-            var name = full[(split + 1)..];
-
-            var rank = Array.FindIndex(
-                PreferredPrefixes,
-                p => string.Equals(p, prefix, StringComparison.OrdinalIgnoreCase));
-            if (rank < 0)
-            {
-                rank = PreferredPrefixes.Length + 10;
-            }
-
-            var lowered = name.ToLowerInvariant();
-            var match = lowered == keyword ? 0 : lowered.StartsWith(keyword, StringComparison.Ordinal) ? 1 : 2;
-
-            results.Add((new OnlineIcon
-            {
-                Prefix = prefix,
-                Name = name,
-                Collection = names.TryGetValue(prefix, out var display) ? display : prefix,
-                License = ReadLicense(collections, prefix),
-                IsColor = palettes.TryGetValue(prefix, out var isColor) && isColor,
-            }, (rank * 10) + match));
-        }
-
-        return results
-            .OrderBy(r => r.Score)
-            .ThenBy(r => r.Icon.Name.Length)
-            .Select(r => r.Icon)
-            // 同名图标（mdi / ri / tabler / simple-icons 里的同一个 logo）只留排序最靠前的那个，
-            // 不然一屏全是“看起来一样”的白圈，挑不出东西。
-            .DistinctBy(i => i.Name.ToLowerInvariant())
-            .DistinctBy(i => i.FullName)
-            .ToList();
-    }
-
-    /// <summary>下拉到的 SVG 文本缓存：先批量取，缩略图和最终应用都复用，避免逐张请求被限流（429）。</summary>
-    private static readonly Dictionary<string, string> SvgCache = new(StringComparer.OrdinalIgnoreCase);
-
-    public static string? GetCachedSvg(OnlineIcon icon) =>
-        SvgCache.TryGetValue(icon.FullName, out var svg) ? svg : null;
-
-    /// <summary>
-    /// 批量取图标：/prefix.json?icons=a,b,c 一次返回整个集合里这些图标的 body，
-    /// 一个 prefix 只发一个请求（64 个结果通常十几个请求），比逐个取 .svg 稳得多。
-    /// </summary>
-    public static async Task<Dictionary<string, string>> FetchBatchAsync(
-        IReadOnlyList<OnlineIcon> icons,
-        CancellationToken token)
-    {
-        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var icon in icons)
-        {
-            if (SvgCache.TryGetValue(icon.FullName, out var cached))
-            {
-                result[icon.FullName] = cached;
-            }
-        }
-
-        var pending = icons
-            .Where(i => !result.ContainsKey(i.FullName))
-            .GroupBy(i => i.Prefix, StringComparer.OrdinalIgnoreCase);
-
-        foreach (var group in pending)
-        {
-            token.ThrowIfCancellationRequested();
-
-            var names = string.Join(",", group.Select(i => i.Name).Distinct(StringComparer.OrdinalIgnoreCase));
-            var url = $"{ApiRoot}/{Uri.EscapeDataString(group.Key)}.json?icons={Uri.EscapeDataString(names)}";
-
             try
             {
-                var json = await NetClient.Instance.GetStringAsync(url, token);
-                using var document = JsonDocument.Parse(json);
-                var root = document.RootElement;
-
-                var baseWidth = ReadNumber(root, "width", 24);
-                var baseHeight = ReadNumber(root, "height", 24);
-
-                if (!root.TryGetProperty("icons", out var iconsNode) ||
-                    iconsNode.ValueKind != JsonValueKind.Object)
-                {
-                    continue;
-                }
-
-                foreach (var entry in iconsNode.EnumerateObject())
-                {
-                    if (entry.Value.ValueKind != JsonValueKind.Object ||
-                        !entry.Value.TryGetProperty("body", out var body) ||
-                        body.ValueKind != JsonValueKind.String)
-                    {
-                        continue;
-                    }
-
-                    var markup = body.GetString();
-                    if (string.IsNullOrWhiteSpace(markup))
-                    {
-                        continue;
-                    }
-
-                    var width = ReadNumber(entry.Value, "width", baseWidth);
-                    var height = ReadNumber(entry.Value, "height", baseHeight);
-                    var left = ReadNumber(entry.Value, "left", 0);
-                    var top = ReadNumber(entry.Value, "top", 0);
-
-                    var svg =
-                        $"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" " +
-                        $"viewBox=\"{left} {top} {width} {height}\">{markup}</svg>";
-
-                    SvgCache[group.Key + ":" + entry.Name] = svg;
-                    result[group.Key + ":" + entry.Name] = svg;
-                }
+                return await source.SearchAsync(query, token);
             }
             catch (OperationCanceledException)
             {
@@ -250,29 +128,165 @@ public static class IconSearchService
             }
             catch (Exception ex)
             {
-                // 某个集合取不到不影响其它集合，缩略图会显示占位。
                 StartupDiagnostics.Write(ex);
+                return new List<OnlineIcon>();
             }
+        }).ToArray();
+
+        var sets = await Task.WhenAll(tasks);
+        if (token.IsCancellationRequested)
+        {
+            return new List<OnlineIcon>();
+        }
+
+        if (sets.Length == 1)
+        {
+            return sets[0].Take(limit).ToList();
+        }
+
+        // 每个源最多贡献 18 条：不然 Iconify 一个源就能把 60 条占满。
+        var perSource = sets.Select(s => s.Take(18).ToList()).ToArray();
+
+        var merged = new List<OnlineIcon>(limit);
+        var maxCount = perSource.Max(s => s.Count);
+        for (var index = 0; index < maxCount && merged.Count < limit; index++)
+        {
+            foreach (var set in perSource)
+            {
+                if (index < set.Count)
+                {
+                    merged.Add(set[index]);
+                    if (merged.Count >= limit)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 同名条目只保留一条（Dashboard / selfh.st / App Store 里是同一个软件）。
+        // 取舍顺序：App Store 的真实应用大图 > Dashboard > selfh.st > Iconify。
+        var winners = new Dictionary<string, OnlineIcon>(StringComparer.Ordinal);
+        foreach (var icon in merged)
+        {
+            var key = NormalizeLabel(icon.Title ?? icon.Name);
+            if (!winners.TryGetValue(key, out var current) ||
+                SourcePriority(icon) < SourcePriority(current))
+            {
+                winners[key] = icon;
+            }
+        }
+
+        return merged
+            .Where(icon => ReferenceEquals(winners[NormalizeLabel(icon.Title ?? icon.Name)], icon))
+            .ToList();
+    }
+
+    private static int SourcePriority(OnlineIcon icon) => icon.SourceId switch
+    {
+        "appstore" => 0,
+        "dashboard" => 1,
+        "selfhst" => 2,
+        _ => 3,
+    };
+
+    /// <summary>chrome-fill / Chrome Fill / Chrome_Fill 视为同一个名字。</summary>
+    private static string NormalizeLabel(string value)
+    {
+        var buffer = new System.Text.StringBuilder(value.Length);
+        foreach (var ch in value)
+        {
+            if (char.IsLetterOrDigit(ch))
+            {
+                buffer.Append(char.ToLowerInvariant(ch));
+            }
+        }
+
+        return buffer.ToString();
+    }
+
+    public static IconSource? SourceFor(OnlineIcon icon) =>
+        AllSources.FirstOrDefault(s => string.Equals(s.Id, icon.SourceId, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>批量取原图，返回 FullName → 字节（SVG 文本或位图文件）。</summary>
+    public static async Task<Dictionary<string, byte[]>> FetchManyAsync(
+        IReadOnlyList<OnlineIcon> icons,
+        int size,
+        CancellationToken token)
+    {
+        var result = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var icon in icons)
+        {
+            if (ContentCache.TryGetValue(CacheKey(icon, size), out var cached))
+            {
+                result[icon.FullName] = cached;
+            }
+        }
+
+        var pending = icons.Where(i => !result.ContainsKey(i.FullName)).ToList();
+        if (pending.Count == 0)
+        {
+            return result;
+        }
+
+        // Iconify 用批量接口，一个集合一个请求；其余源并发逐个取（都是 CDN，压力不大）。
+        var iconifyBatch = pending.Where(i => i.SourceId == Iconify.Id).ToList();
+        var others = pending.Where(i => i.SourceId != Iconify.Id).ToList();
+
+        if (iconifyBatch.Count > 0)
+        {
+            var texts = await Iconify.FetchManyAsync(iconifyBatch, token);
+            foreach (var icon in iconifyBatch)
+            {
+                if (texts.TryGetValue(icon.Prefix + ":" + icon.Name, out var svg))
+                {
+                    var bytes = System.Text.Encoding.UTF8.GetBytes(svg);
+                    ContentCache[CacheKey(icon, size)] = bytes;
+                    result[icon.FullName] = bytes;
+                }
+            }
+        }
+
+        if (others.Count > 0)
+        {
+            using var gate = new SemaphoreSlim(8, 8);
+            var tasks = others.Select(async icon =>
+            {
+                await gate.WaitAsync(token).ConfigureAwait(false);
+                try
+                {
+                    var bytes = await FetchOneAsync(icon, size, token).ConfigureAwait(false);
+                    lock (result)
+                    {
+                        ContentCache[CacheKey(icon, size)] = bytes;
+                        result[icon.FullName] = bytes;
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    // 交给上层处理取消。
+                }
+                catch (Exception ex)
+                {
+                    StartupDiagnostics.Write(ex);
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            });
+
+            await Task.WhenAll(tasks);
         }
 
         return result;
     }
 
-    /// <summary>拿到一个图标的 SVG 文本（优先用批量缓存）。</summary>
-    public static async Task<string> GetSvgTextAsync(OnlineIcon icon, CancellationToken token)
+    private static async Task<byte[]> FetchOneAsync(OnlineIcon icon, int size, CancellationToken token)
     {
-        if (SvgCache.TryGetValue(icon.FullName, out var cached))
-        {
-            return cached;
-        }
-
-        var batch = await FetchBatchAsync(new[] { icon }, token);
-        if (batch.TryGetValue(icon.FullName, out var svg))
-        {
-            return svg;
-        }
-
-        throw new InvalidOperationException($"这个图标集合里没有「{icon.FullName}」。");
+        var source = SourceFor(icon) ?? throw new InvalidOperationException("未知的图标源。");
+        return await source.FetchAsync(icon, size, token);
     }
 
     /// <summary>
@@ -303,20 +317,36 @@ public static class IconSearchService
         string? colorHex,
         CancellationToken token)
     {
-        var svg = await GetSvgTextAsync(icon, token);
+        var bytes = await FetchOneAsync(icon, 1024, token);
 
-        // 彩色图标保持原配色；选了颜色才给单色图标上色。
-        if (!icon.IsColor)
+        var suffix = string.Empty;
+        var extension = "." + (string.IsNullOrEmpty(icon.Format) ? "png" : icon.Format);
+
+        if (extension == ".svg")
         {
-            svg = ApplyColor(svg, colorHex);
+            var svg = System.Text.Encoding.UTF8.GetString(bytes);
+
+            // 彩色图标保持原配色；选了颜色才给单色图标上色。
+            if (!icon.IsColor)
+            {
+                var colored = ApplyColor(svg, colorHex);
+                if (!string.IsNullOrEmpty(colorHex) && !ReferenceEquals(colored, svg))
+                {
+                    suffix = "_" + colorHex.TrimStart('#');
+                }
+
+                svg = colored;
+            }
+
+            bytes = System.Text.Encoding.UTF8.GetBytes(svg);
         }
 
-        var suffix = string.IsNullOrEmpty(colorHex) || icon.IsColor
-            ? string.Empty
-            : "_" + colorHex.TrimStart('#');
-        var safe = icon.FullName.Replace(':', '_').Replace('/', '_');
-        var path = Path.Combine(CacheDirectory, safe + suffix + ".svg");
-        await File.WriteAllTextAsync(path, svg, token);
+        var safe = icon.FullName
+            .Replace('|', '_')
+            .Replace(':', '_')
+            .Replace('/', '_');
+        var path = Path.Combine(CacheDirectory, safe + suffix + extension);
+        await File.WriteAllBytesAsync(path, bytes, token);
         return path;
     }
 
@@ -357,46 +387,7 @@ public static class IconSearchService
     public static Uri MacOsIconsSearchUri(string query) =>
         new($"https://macosicons.com/#/?q={Uri.EscapeDataString(query)}");
 
-    private static string ReadLicense(JsonElement collections, string prefix)
-    {
-        if (collections.ValueKind != JsonValueKind.Object ||
-            !collections.TryGetProperty(prefix, out var collection) ||
-            !collection.TryGetProperty("license", out var license))
-        {
-            return "开源";
-        }
-
-        if (license.TryGetProperty("spdx", out var spdx) && spdx.ValueKind == JsonValueKind.String)
-        {
-            return spdx.GetString() ?? "开源";
-        }
-
-        if (license.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String)
-        {
-            return title.GetString() ?? "开源";
-        }
-
-        return "开源";
-    }
-
-    private static double ReadNumber(JsonElement node, string name, double fallback)
-    {
-        if (!node.TryGetProperty(name, out var value))
-        {
-            return fallback;
-        }
-
-        return value.ValueKind switch
-        {
-            JsonValueKind.Number => Math.Round(value.GetDouble(), 3),
-            JsonValueKind.String when double.TryParse(
-                value.GetString(),
-                System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture,
-                out var parsed) => Math.Round(parsed, 3),
-            _ => fallback,
-        };
-    }
+    private static string CacheKey(OnlineIcon icon, int size) => icon.FullName + "#" + size;
 
     private static string ResolveExtension(string mediaType, Uri uri)
     {

@@ -12,6 +12,13 @@ namespace StartIconStudio.Dialogs;
 /// </summary>
 public sealed partial class OnlineIconPicker : UserControl
 {
+    private const int MaxResults = 60;
+
+    /// <summary>缩略图分批上屏的批大小：先出 12 个，边看边补齐，别让用户干等整批。</summary>
+    private const int ThumbChunk = 12;
+
+    private readonly System.Collections.ObjectModel.ObservableCollection<OnlineIcon> _items = new();
+
     private CancellationTokenSource? _searchCts;
     private StartApp? _app;
     private string _query = string.Empty;
@@ -23,6 +30,8 @@ public sealed partial class OnlineIconPicker : UserControl
     public OnlineIconPicker()
     {
         InitializeComponent();
+        BuildSourceItems();
+        ResultList.ItemsSource = _items;
     }
 
     /// <summary>用户最终选定的图标（本地缓存路径）。</summary>
@@ -30,6 +39,50 @@ public sealed partial class OnlineIconPicker : UserControl
 
     private string? SelectedColor =>
         (ColorBox.SelectedItem as ComboBoxItem)?.Tag as string;
+
+    private string? SelectedSourceId =>
+        (SourceBox.SelectedItem as ComboBoxItem)?.Tag as string;
+
+    /// <summary>下拉框：全部来源 + 每个源（副标题解释各自的长处）。</summary>
+    private void BuildSourceItems()
+    {
+        SourceBox.Items.Clear();
+
+        var all = new ComboBoxItem
+        {
+            Content = "全部来源",
+            Tag = IconSearchService.AllSourcesId,
+        };
+        ToolTipService.SetToolTip(all, "合并 Iconify、Dashboard Icons、selfh.st、App Store 的结果");
+        SourceBox.Items.Add(all);
+
+        foreach (var source in IconSearchService.Sources)
+        {
+            var item = new ComboBoxItem
+            {
+                Content = source.Label,
+                Tag = source.Id,
+            };
+            ToolTipService.SetToolTip(item, source.Hint);
+            SourceBox.Items.Add(item);
+        }
+
+        SourceBox.SelectedIndex = 0;
+    }
+
+    private void OnSourceChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (SourceBox.SelectedIndex < 0)
+        {
+            return;
+        }
+
+        var query = CurrentQuery();
+        if (query.Length > 0 && _app is not null)
+        {
+            _ = SearchAsync(query);
+        }
+    }
 
     /// <summary>第一次展开面板时把候选关键词填好并直接搜一次。</summary>
     public void Initialize(StartApp app)
@@ -84,8 +137,8 @@ public sealed partial class OnlineIconPicker : UserControl
         if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput &&
             string.IsNullOrWhiteSpace(sender.Text))
         {
+            _items.Clear();
             ShowEmpty("输入关键词开始搜索");
-            ResultList.ItemsSource = null;
             SelectionText.Text = "点一个图标后按「用这个图标」";
             ApplyButton.IsEnabled = false;
         }
@@ -113,16 +166,51 @@ public sealed partial class OnlineIconPicker : UserControl
         ApplyButton.IsEnabled = false;
         SelectionText.Text = "点一个图标后按「用这个图标」";
         ResultList.SelectedItem = null;
+        _items.Clear();
 
         Busy.IsActive = true;
         EmptyState.Visibility = Visibility.Collapsed;
 
         try
         {
-            var results = await IconSearchService.SearchAsync(query, cts.Token);
+            var results = await IconSearchService.SearchAsync(
+                query,
+                SelectedSourceId,
+                MaxResults,
+                cts.Token);
             if (cts.IsCancellationRequested)
             {
                 return;
+            }
+
+            // 企业微信这种条目，文件名（WXWork）在各图标库里查不到，但它的中文名/厂商名查得到。
+            // 所以 0 结果时自动拿后面几个候选词再试，省得用户自己猜。
+            var used = query;
+            if (results.Count == 0 && _app is not null)
+            {
+                foreach (var alternate in IconSearchService.BuildQueries(_app)
+                             .Where(q => !string.Equals(q, query, StringComparison.OrdinalIgnoreCase))
+                             .Take(2))
+                {
+                    var retry = await IconSearchService.SearchAsync(
+                        alternate,
+                        SelectedSourceId,
+                        MaxResults,
+                        cts.Token);
+                    if (cts.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    if (retry.Count > 0)
+                    {
+                        results = retry;
+                        used = alternate;
+                        _query = alternate;
+                        SearchBox.Text = alternate;
+                        break;
+                    }
+                }
             }
 
             if (results.Count == 0)
@@ -131,25 +219,39 @@ public sealed partial class OnlineIconPicker : UserControl
                 return;
             }
 
+            if (!string.Equals(used, query, StringComparison.OrdinalIgnoreCase))
+            {
+                ErrorBar.Severity = InfoBarSeverity.Informational;
+                ErrorBar.Title = "换了个关键词";
+                ErrorBar.Message = $"「{query}」没有搜到，已自动改用「{used}」。";
+                ErrorBar.IsOpen = true;
+            }
+
+            // 先把命中的条目按顺序摆上去（每个占位显示进度圈），再逐批补缩略图，
+            // 这样“列表什么时候出来”只取决于搜索，不必等几十张图都下载完。
+            Busy.IsActive = false;
             EmptyState.Visibility = Visibility.Collapsed;
             ResultList.Visibility = Visibility.Visible;
             ResultHost.MinHeight = 226;
 
-            var prepared = await PrepareResultsAsync(results, cts.Token);
+            foreach (var icon in results)
+            {
+                icon.IsLoading = true;
+                _items.Add(icon);
+            }
+
+            FluentMotion.FadeSlideIn(ResultHost, 0, 0, 6);
+
+            await FillThumbsAsync(results, cts.Token);
             if (cts.IsCancellationRequested)
             {
                 return;
             }
 
-            Busy.IsActive = false;
-            if (prepared.Count == 0)
+            if (_items.Count == 0)
             {
                 ShowEmpty("这个关键词没有可用的图标，换个英文关键词试试");
-                return;
             }
-
-            ResultList.ItemsSource = prepared;
-            FluentMotion.FadeSlideIn(ResultHost, 0, 0, 6);
         }
         catch (OperationCanceledException)
         {
@@ -160,6 +262,7 @@ public sealed partial class OnlineIconPicker : UserControl
             Busy.IsActive = false;
             StartupDiagnostics.Write(ex);
             ShowEmpty("搜索失败，检查一下网络（本程序会自动使用系统代理）");
+            ErrorBar.Severity = InfoBarSeverity.Error;
             ErrorBar.Title = "在线搜索失败";
             ErrorBar.Message = ex.Message;
             ErrorBar.IsOpen = true;
@@ -167,95 +270,169 @@ public sealed partial class OnlineIconPicker : UserControl
     }
 
     /// <summary>
-    /// 一次性把结果准备好：批量拉 SVG（一个 prefix 一个请求）、按当前主题渲染缩略图、
-    /// 再把“看起来一模一样”的重复图标（mdi / ri / tabler 里同一个 logo 画法几乎一样）去掉。
+    /// 分批取原图 → 渲染 96px 缩略图 → 回填到对应条目。
+    /// 渲染出来像素完全一致的（不同集合里画的是同一个 logo）直接从列表里摘掉，
+    /// 所以同一屏不会出现两个长得一模一样的图标。
     /// </summary>
-    private async Task<List<OnlineIcon>> PrepareResultsAsync(List<OnlineIcon> icons, CancellationToken token)
+    private async Task FillThumbsAsync(List<OnlineIcon> icons, CancellationToken token)
     {
-        var svgs = await IconSearchService.FetchBatchAsync(icons, token);
-        if (token.IsCancellationRequested)
-        {
-            return new List<OnlineIcon>();
-        }
-
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         var ink = ThumbInk;
 
-        var rendered = await Task.Run(
-            () =>
-            {
-                var kept = new List<(OnlineIcon Icon, byte[] Png)>();
-                var seen = new HashSet<string>(StringComparer.Ordinal);
-
-                foreach (var icon in icons)
-                {
-                    if (token.IsCancellationRequested)
-                    {
-                        return kept;
-                    }
-
-                    if (!svgs.TryGetValue(icon.FullName, out var svg))
-                    {
-                        continue;
-                    }
-
-                    // 单色图标按当前主题的正文色渲染，不然深色主题下一片黑、看不出来。
-                    var markup = icon.IsColor ? svg : IconSearchService.ApplyColor(svg, ink);
-
-                    byte[]? png;
-                    try
-                    {
-                        var raster = ImagePipeline.RenderSvgBytes(
-                            System.Text.Encoding.UTF8.GetBytes(markup),
-                            96);
-                        png = raster is null ? null : ImagePipeline.EncodePng(raster);
-                    }
-                    catch (Exception ex)
-                    {
-                        StartupDiagnostics.Write(ex);
-                        continue;
-                    }
-
-                    if (png is null || png.Length == 0)
-                    {
-                        continue;
-                    }
-
-                    var key = Convert.ToHexString(
-                        System.Security.Cryptography.SHA1.HashData(png));
-                    if (!seen.Add(key))
-                    {
-                        continue;
-                    }
-
-                    kept.Add((icon, png));
-                    if (kept.Count >= 42)
-                    {
-                        break;
-                    }
-                }
-
-                return kept;
-            },
-            token);
-
-        var result = new List<OnlineIcon>(rendered.Count);
-        foreach (var (icon, png) in rendered)
+        for (var offset = 0; offset < icons.Count; offset += ThumbChunk)
         {
             if (token.IsCancellationRequested)
             {
-                break;
+                return;
             }
 
-            icon.Thumb = await ImageHelper.FromPngAsync(png);
-            if (icon.Thumb is null)
+            var chunk = icons.GetRange(offset, Math.Min(ThumbChunk, icons.Count - offset));
+            var contents = await IconSearchService.FetchManyAsync(chunk, 256, token);
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            var rendered = await Task.Run(
+                () =>
+                {
+                    var list = new List<(OnlineIcon Icon, byte[]? Png, bool Blank)>(chunk.Count);
+                    foreach (var icon in chunk)
+                    {
+                        if (token.IsCancellationRequested)
+                        {
+                            break;
+                        }
+
+                        if (!contents.TryGetValue(icon.FullName, out var bytes))
+                        {
+                            list.Add((icon, null, false));
+                            continue;
+                        }
+
+                        try
+                        {
+                            var (png, blank) = RenderThumb(icon, bytes, ink);
+                            list.Add((icon, png, blank));
+                        }
+                        catch (Exception ex)
+                        {
+                            StartupDiagnostics.Write(ex);
+                            list.Add((icon, null, false));
+                        }
+                    }
+
+                    return list;
+                },
+                token);
+
+            foreach (var (icon, png, blank) in rendered)
+            {
+                if (token.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                // 渲染出来是空白（部分 SVG 用了 Skia 不支持的写法）就直接不显示，
+                // 留一个空方块比少一个选项更让人困惑。
+                if (blank)
+                {
+                    icon.IsLoading = false;
+                    _items.Remove(icon);
+                    continue;
+                }
+
+                if (png is null || png.Length == 0)
+                {
+                    icon.IsLoading = false;
+                    icon.ThumbFailed = true;
+                    continue;
+                }
+
+                var key = Convert.ToHexString(
+                    System.Security.Cryptography.SHA1.HashData(png));
+                if (!seen.Add(key))
+                {
+                    icon.IsLoading = false;
+                    _items.Remove(icon);
+                    continue;
+                }
+
+                icon.Thumb = await ImageHelper.FromPngAsync(png);
+                icon.IsLoading = false;
+                if (icon.Thumb is null)
+                {
+                    icon.ThumbFailed = true;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// SVG 走光栅化，位图（App Store 的 png）直接解码后缩放。
+    /// 第二个返回值表示“渲染出来是空白”，调用方据此把这条结果丢掉。
+    /// </summary>
+    private static (byte[]? Png, bool Blank) RenderThumb(OnlineIcon icon, byte[] bytes, string ink)
+    {
+        RasterImage? raster;
+
+        if (icon.Format == "svg" || LooksLikeSvg(bytes))
+        {
+            var text = System.Text.Encoding.UTF8.GetString(bytes);
+
+            // 单色图标按当前主题的正文色渲染，不然深色主题下一片黑、看不出来。
+            var markup = icon.IsColor ? text : IconSearchService.ApplyColor(text, ink);
+            raster = ImagePipeline.RenderSvgBytes(System.Text.Encoding.UTF8.GetBytes(markup), 96);
+        }
+        else
+        {
+            var decoded = ImagePipeline.DecodeBytes(bytes);
+            raster = decoded is null ? null : ImagePipeline.RenderSquare(decoded, 96);
+        }
+
+        if (raster is null)
+        {
+            return (null, false);
+        }
+
+        if (IsNearlyBlank(raster))
+        {
+            return (null, true);
+        }
+
+        return (ImagePipeline.EncodePng(raster), false);
+    }
+
+    /// <summary>有内容的像素不到 1% 就当作空白（BGRA，alpha 在每像素第 4 字节）。</summary>
+    private static bool IsNearlyBlank(RasterImage image)
+    {
+        var pixels = image.Pixels;
+        var visible = 0;
+        var total = image.Width * image.Height;
+        for (var i = 3; i < pixels.Length; i += 4)
+        {
+            if (pixels[i] > 24)
+            {
+                visible++;
+            }
+        }
+
+        return total == 0 || visible * 100 < total;
+    }
+
+    private static bool LooksLikeSvg(byte[] bytes)
+    {
+        foreach (var b in bytes.AsSpan(0, Math.Min(bytes.Length, 512)))
+        {
+            if (b is (byte)' ' or (byte)'\r' or (byte)'\n' or (byte)'\t' or 0xEF or 0xBB or 0xBF)
             {
                 continue;
             }
 
-            result.Add(icon);
+            return b == (byte)'<';
         }
 
-        return result;
+        return false;
     }
 
     private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -307,6 +484,7 @@ public sealed partial class OnlineIconPicker : UserControl
             Busy.IsActive = false;
             ApplyButton.IsEnabled = true;
             StartupDiagnostics.Write(ex);
+            ErrorBar.Severity = InfoBarSeverity.Error;
             ErrorBar.Title = "下载图标失败";
             ErrorBar.Message = ex.Message;
             ErrorBar.IsOpen = true;
@@ -344,6 +522,7 @@ public sealed partial class OnlineIconPicker : UserControl
         {
             Busy.IsActive = false;
             StartupDiagnostics.Write(ex);
+            ErrorBar.Severity = InfoBarSeverity.Error;
             ErrorBar.Title = "链接下载失败";
             ErrorBar.Message = ex.Message;
             ErrorBar.IsOpen = true;

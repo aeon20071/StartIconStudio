@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="StartIconStudio.Views.IconStudioPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    NavigationCacheMode="Enabled">
+
+    <Grid Padding="28,20,28,0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel
+            x:Name="HeaderPanel"
+            Margin="0,0,0,20"
+            Spacing="4">
+            <TextBlock Style="{StaticResource StudioPageTitle}" Text="图标工坊" />
+            <TextBlock
+                Style="{StaticResource StudioPageCaption}"
+                Text="把一张 PNG / SVG / ICO 变成 Windows 推荐尺寸的多尺寸图标（16 → 256 px），可直接用于开始菜单、桌面快捷方式与任务栏。" />
+        </StackPanel>
+
+        <ScrollViewer
+            Grid.Row="1"
+            HorizontalScrollBarVisibility="Disabled"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel Padding="0,0,0,16" Spacing="12">
+
+                <Border Style="{StaticResource StudioCard}">
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border
+                            Width="88"
+                            Height="88"
+                            VerticalAlignment="Top"
+                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                            CornerRadius="8">
+                            <Grid>
+                                <FontIcon
+                                    x:Name="SourcePlaceholder"
+                                    FontSize="28"
+                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                    Glyph="&#xEB9F;" />
+                                <Image
+                                    x:Name="SourcePreview"
+                                    Width="72"
+                                    Height="72"
+                                    Stretch="Uniform" />
+                            </Grid>
+                        </Border>
+                        <StackPanel
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Spacing="8">
+                            <TextBlock Style="{StaticResource StudioCardTitle}" Text="源图" />
+                            <TextBlock
+                                x:Name="SourceText"
+                                Style="{StaticResource StudioMetaText}"
+                                Text="支持 PNG、ICO、SVG、JPG、BMP、GIF、WebP；建议边长不小于 256 px，SVG 无分辨率限制。" />
+                            <StackPanel
+                                Margin="0,4,0,0"
+                                Orientation="Horizontal"
+                                Spacing="8">
+                                <Button Click="OnPickSourceClick" Style="{StaticResource AccentButtonStyle}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon FontSize="14" Glyph="&#xE8E5;" />
+                                        <TextBlock Text="选择图片" />
+                                    </StackPanel>
+                                </Button>
+                                <Button
+                                    x:Name="OpenSourceButton"
+                                    Click="OnOpenSourceClick"
+                                    Content="打开所在文件夹"
+                                    IsEnabled="False" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <Border Style="{StaticResource StudioCard}">
+                    <StackPanel Spacing="12">
+                        <TextBlock Style="{StaticResource StudioCardTitle}" Text="输出尺寸" />
+                        <TextBlock
+                            Style="{StaticResource StudioMetaText}"
+                            Text="10 个尺寸覆盖 Windows 全部使用场景：16/20 任务栏与列表、24/32 开始菜单、48/64 大图标、96/128/256 高清屏与属性页。" />
+                        <StackPanel Spacing="4">
+                            <StackPanel Orientation="Horizontal" Spacing="20">
+                                <CheckBox x:Name="Size16" Content="16 px" Tag="16" Checked="OnSizeToggled" Unchecked="OnSizeToggled" />
+                                <CheckBox x:Name="Size20" Content="20 px" Tag="20" Checked="OnSizeToggled" Unchecked="OnSizeToggled" />
+                                <CheckBox x:Name="Size24" Content="24 px" Tag="24" Checked="OnSizeToggled" Unchecked="OnSizeToggled" />
+                                <CheckBox x:Name="Size32" Content="32 px" Tag="32" Checked="OnSizeToggled" Unchecked="OnSizeToggled" />
+                                <CheckBox x:Name="Size40" Content="40 px" Tag="40" Checked="OnSizeToggled" Unchecked="OnSizeToggled" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="20">
+                                <CheckBox x:Name="Size48" Content="48 px" Tag="48" Checked="OnSizeToggled" Unchecked="OnSizeToggled" />
+                                <CheckBox x:Name="Size64" Content="64 px" Tag="64" Checked="OnSizeToggled" Unchecked="OnSizeToggled" />
+                                <CheckBox x:Name="Size96" Content="96 px" Tag="96" Checked="OnSizeToggled" Unchecked="OnSizeToggled" />
+                                <CheckBox x:Name="Size128" Content="128 px" Tag="128" Checked="OnSizeToggled" Unchecked="OnSizeToggled" />
+                                <CheckBox x:Name="Size256" Content="256 px" Tag="256" Checked="OnSizeToggled" Unchecked="OnSizeToggled" />
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Click="OnSelectAllClick" Content="全选推荐尺寸" />
+                            <Button Click="OnSelectCommonClick" Content="仅常用（16–64）" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource StudioCard}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Style="{StaticResource StudioCardTitle}" Text="绘制选项" />
+                        <ComboBox
+                            x:Name="ScaleBox"
+                            MinWidth="280"
+                            SelectionChanged="OnScaleChanged">
+                            <ComboBoxItem Content="铺满画布（按原图比例居中适配）" Tag="1" />
+                            <ComboBoxItem Content="四周留边 5%（更接近 Windows 图标网格）" Tag="0.9" />
+                            <ComboBoxItem Content="四周留边 10%" Tag="0.8" />
+                        </ComboBox>
+                        <TextBlock
+                            Style="{StaticResource StudioMetaText}"
+                            Text="缩小使用面积平均重采样，放大使用双线性插值；透明区域始终保持透明。" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource StudioCard}">
+                    <StackPanel Spacing="12">
+                        <TextBlock Style="{StaticResource StudioCardTitle}" Text="尺寸预览" />
+                        <StackPanel
+                            x:Name="PreviewStrip"
+                            MinHeight="120"
+                            Orientation="Horizontal"
+                            Spacing="20" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Grid
+            Grid.Row="2"
+            Padding="0,12,0,16"
+            ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <InfoBar
+                x:Name="StatusBar"
+                IsClosable="True"
+                IsOpen="False"
+                VerticalAlignment="Center" />
+            <Button
+                x:Name="ExportButton"
+                Grid.Column="1"
+                Click="OnExportClick"
+                IsEnabled="False"
+                Style="{StaticResource AccentButtonStyle}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon FontSize="14" Glyph="&#xE74E;" />
+                    <TextBlock Text="导出 .ico" />
+                </StackPanel>
+            </Button>
+        </Grid>
+    </Grid>
+</Page>

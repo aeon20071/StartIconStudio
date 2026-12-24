@@ -1,0 +1,17 @@
+# 构建产物
+bin/
+obj/
+App/
+
+# Visual Studio / Rider
+.vs/
+.idea/
+*.user
+*.suo
+
+# 本机快捷方式（指向本地 App\ 发布目录）
+开始菜单图标工作室.lnk
+
+# 临时文件
+Temp/
+*.log

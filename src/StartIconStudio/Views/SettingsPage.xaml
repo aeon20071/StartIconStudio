@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="StartIconStudio.Views.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    NavigationCacheMode="Enabled">
+
+    <Grid Padding="28,20,28,0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel
+            x:Name="HeaderPanel"
+            Margin="0,0,0,20"
+            Spacing="4">
+            <TextBlock Style="{StaticResource StudioPageTitle}" Text="设置" />
+            <TextBlock Style="{StaticResource StudioPageCaption}" Text="外观、权限与数据存放位置。" />
+        </StackPanel>
+
+        <ScrollViewer
+            Grid.Row="1"
+            HorizontalScrollBarVisibility="Disabled"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel Padding="0,0,0,16">
+
+                <TextBlock
+                    Margin="0,0,0,8"
+                    Style="{StaticResource StudioSectionTitle}"
+                    Text="外观" />
+
+                <Border Style="{StaticResource StudioSettingsCard}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock Style="{StaticResource StudioCardTitle}" Text="应用主题" />
+                            <TextBlock Style="{StaticResource StudioMetaText}" Text="深色 / 浅色 / 跟随系统，标题栏与 Mica 背景会同步变化。" />
+                        </StackPanel>
+                        <ComboBox
+                            x:Name="ThemeBox"
+                            Grid.Column="1"
+                            MinWidth="150"
+                            SelectionChanged="OnThemeChanged"
+                            VerticalAlignment="Center">
+                            <ComboBoxItem Content="跟随系统" Tag="0" />
+                            <ComboBoxItem Content="浅色" Tag="1" />
+                            <ComboBoxItem Content="深色" Tag="2" />
+                        </ComboBox>
+                    </Grid>
+                </Border>
+
+                <Border Style="{StaticResource StudioSettingsCard}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock Style="{StaticResource StudioCardTitle}" Text="显示卸载 / 帮助等辅助项" />
+                            <TextBlock Style="{StaticResource StudioMetaText}" Text="开始菜单里很多条目其实是卸载程序或说明文档，默认隐藏。" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="AuxiliarySwitch"
+                            Grid.Column="1"
+                            MinWidth="0"
+                            Toggled="OnAuxiliaryToggled"
+                            VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
+
+                <TextBlock
+                    Margin="0,20,0,8"
+                    Style="{StaticResource StudioSectionTitle}"
+                    Text="权限与缓存" />
+
+                <Border Style="{StaticResource StudioSettingsCard}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock Style="{StaticResource StudioCardTitle}" Text="当前权限" />
+                            <TextBlock
+                                x:Name="ElevationText"
+                                Style="{StaticResource StudioMetaText}"
+                                Text="正在检查…" />
+                        </StackPanel>
+                        <Button
+                            x:Name="ElevateButton"
+                            Grid.Column="1"
+                            Click="OnElevateClick"
+                            Content="以管理员身份重启"
+                            VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
+
+                <Border Style="{StaticResource StudioSettingsCard}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock Style="{StaticResource StudioCardTitle}" Text="刷新开始菜单显示" />
+                            <TextBlock Style="{StaticResource StudioMetaText}" Text="修改后如果开始菜单仍显示旧图标，广播一次 shell 刷新通知。" />
+                        </StackPanel>
+                        <Button
+                            Grid.Column="1"
+                            Click="OnRefreshCacheClick"
+                            Content="立即刷新"
+                            VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
+
+                <Border Style="{StaticResource StudioSettingsCard}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2">
+                            <TextBlock Style="{StaticResource StudioCardTitle}" Text="图标缓存" />
+                            <TextBlock Style="{StaticResource StudioMetaText}" Text="为提高启动速度会缓存已解析的图标。清空后下次扫描会重新读取。" />
+                        </StackPanel>
+                        <Button
+                            Grid.Column="1"
+                            Click="OnClearCacheClick"
+                            Content="清空缓存"
+                            VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
+
+                <TextBlock
+                    Margin="0,20,0,8"
+                    Style="{StaticResource StudioSectionTitle}"
+                    Text="支持的条目" />
+
+                <Border Style="{StaticResource StudioSettingsCard}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource StudioCardTitle}" Text="传统桌面程序（.lnk 快捷方式）" />
+                        <TextBlock
+                            Style="{StaticResource StudioBodyText}"
+                            Text="图标与名称写在快捷方式文件里，可以就地改写：开始菜单仍然是原来那一项，不会出现重复。" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource StudioSettingsCard}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource StudioCardTitle}" Text="应用商店 / MSIX / AUMID 程序" />
+                        <TextBlock
+                            Style="{StaticResource StudioBodyText}"
+                            Text="这类条目由系统包清单提供，图标与名称写在受签名保护的文件里，第三方程序无法原地替换，原条目也删不掉。" />
+                        <TextBlock
+                            Style="{StaticResource StudioBodyText}"
+                            Text="唯一的绕过办法是在开始菜单里再建一个代理快捷方式，结果是同名的两项。为保持开始菜单干净，本工具不列出这类条目。" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock
+                    Margin="0,20,0,8"
+                    Style="{StaticResource StudioSectionTitle}"
+                    Text="数据" />
+
+                <Border Style="{StaticResource StudioSettingsCard}">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="4">
+                            <TextBlock Style="{StaticResource StudioCardTitle}" Text="数据目录" />
+                            <TextBlock
+                                x:Name="DataPathText"
+                                Style="{StaticResource StudioMonoText}"
+                                Text="…"
+                                TextTrimming="CharacterEllipsis" />
+                            <TextBlock
+                                Style="{StaticResource StudioMetaText}"
+                                Text="图标、备份、缓存与自定义记录都放在这里。更改位置时会一并迁移过去。"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Orientation="Horizontal"
+                            Spacing="8">
+                            <Button Click="OnOpenDataClick" Content="打开" />
+                            <Button Click="OnChangeDataRootClick" Content="更改位置" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <Border Margin="0,12,0,0" Style="{StaticResource StudioSettingsCard}">
+                    <StackPanel Spacing="4">
+                        <TextBlock Style="{StaticResource StudioCardTitle}" Text="开始菜单图标工作室" />
+                        <TextBlock
+                            Style="{StaticResource StudioMetaText}"
+                            Text="WinUI 3 · Windows App SDK · 本地处理，不联网、不上传任何图标或应用信息。" />
+                        <TextBlock x:Name="VersionText" Style="{StaticResource StudioMetaText}" Text="版本 1.0.0" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <InfoBar
+            x:Name="StatusBar"
+            Grid.Row="2"
+            Margin="0,8,0,16"
+            IsClosable="True"
+            IsOpen="False" />
+    </Grid>
+</Page>

@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="StartIconStudio.Views.AppsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:StartIconStudio.Models"
+    NavigationCacheMode="Enabled">
+
+    <Page.Resources>
+        <!--  按开发者分组时的数据源，Source 在代码里按当前筛选结果填  -->
+        <CollectionViewSource x:Key="GroupedApps" IsSourceGrouped="True" />
+    </Page.Resources>
+
+    <Grid Padding="28,20,28,0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel
+            x:Name="HeaderPanel"
+            Grid.Row="0"
+            Margin="0,0,0,20"
+            Spacing="4">
+            <TextBlock Style="{StaticResource StudioPageTitle}" Text="开始菜单应用" />
+            <TextBlock
+                Style="{StaticResource StudioPageCaption}"
+                Text="给开始菜单里的程序换图标、改名字。桌面程序的快捷方式会被就地改写，改动随时可以从「备份与还原」撤回。" />
+        </StackPanel>
+
+        <Grid
+            x:Name="ToolbarPanel"
+            Grid.Row="1"
+            Margin="0,0,0,12"
+            RowSpacing="8">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!--  第一行：搜索 · 计数 · 动作  -->
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MinWidth="240" MaxWidth="360" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!--  不覆盖 Style，保留 Fluent 的 AutoSuggestBox 默认模板；
+                      内部文本框与占位文字的横向对齐由 HorizontalContentAlignment 决定，
+                      Control 的默认值是 Center，必须显式改成 Left 才是 Fluent 搜索框的样子。  -->
+                <AutoSuggestBox
+                    x:Name="SearchBox"
+                    Height="32"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Left"
+                    PlaceholderText="搜索名称、路径或开发者"
+                    QueryIcon="Find"
+                    TextChanged="OnSearchTextChanged"
+                    VerticalAlignment="Center"
+                    VerticalContentAlignment="Center" />
+
+                <TextBlock
+                    x:Name="CountText"
+                    Grid.Column="1"
+                    Margin="0,0,4,0"
+                    VerticalAlignment="Center"
+                    Style="{StaticResource StudioMetaText}" />
+
+                <StackPanel
+                    Grid.Column="2"
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    VerticalAlignment="Center">
+                    <ProgressRing
+                        x:Name="LoadingRing"
+                        Width="18"
+                        Height="18"
+                        IsActive="False" />
+                    <Button
+                        x:Name="RepairButton"
+                        Click="OnRepairClick"
+                        ToolTipService.ToolTip="软件更新后常把开始菜单图标换回原样，点这里把之前自定义过的图标再换回来">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="14" Glyph="&#xE90F;" />
+                            <TextBlock x:Name="RepairText" Text="修复图标" />
+                        </StackPanel>
+                    </Button>
+                    <Button
+                        x:Name="RefreshButton"
+                        Click="OnRefreshClick"
+                        ToolTipService.ToolTip="重新扫描开始菜单">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="14" Glyph="&#xE72C;" />
+                            <TextBlock Text="刷新" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!--  第二行：范围筛选 · 按开发者分组  -->
+            <Grid Grid.Row="1" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <SelectorBar x:Name="FilterBar" SelectionChanged="OnFilterChanged">
+                    <SelectorBarItem
+                        x:Name="FilterAll"
+                        IsSelected="True"
+                        Tag="all"
+                        Text="全部" />
+                    <SelectorBarItem Tag="user" Text="当前用户" />
+                    <SelectorBarItem Tag="machine" Text="所有用户" />
+                    <SelectorBarItem Tag="custom" Text="已自定义" />
+                </SelectorBar>
+
+                <ToggleButton
+                    x:Name="GroupToggle"
+                    Grid.Column="1"
+                    Checked="OnGroupToggleChanged"
+                    Unchecked="OnGroupToggleChanged"
+                    VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Glyph="&#xE8EF;" />
+                        <TextBlock Text="按开发者分组" />
+                    </StackPanel>
+                </ToggleButton>
+            </Grid>
+        </Grid>
+
+        <Grid Grid.Row="2">
+            <ListView
+                x:Name="AppList"
+                Padding="0,0,0,20"
+                IsItemClickEnabled="True"
+                ItemClick="OnItemClick"
+                ItemContainerStyle="{StaticResource StudioAppItemContainer}"
+                SelectionMode="None">
+                <ListView.GroupStyle>
+                    <GroupStyle>
+                        <GroupStyle.HeaderTemplate>
+                            <DataTemplate x:DataType="models:AppGroup">
+                                <Grid Margin="4,14,4,6">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Style="{StaticResource StudioGroupHeader}" Text="{x:Bind Key}" />
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            Style="{StaticResource StudioMetaText}"
+                                            Text="{x:Bind CountLabel}" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </GroupStyle.HeaderTemplate>
+                    </GroupStyle>
+                </ListView.GroupStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="models:StartApp">
+                        <Grid
+                            MinHeight="60"
+                            Padding="12,10"
+                            ColumnSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Border Style="{StaticResource StudioIconTile}">
+                                <Image
+                                    Width="28"
+                                    Height="28"
+                                    Source="{x:Bind IconSource, Mode=OneWay}"
+                                    Stretch="Uniform" />
+                            </Border>
+
+                            <StackPanel
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                Spacing="2">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Style="{StaticResource StudioItemTitle}" Text="{x:Bind Name, Mode=OneWay}" />
+                                    <Border
+                                        Style="{StaticResource StudioChip}"
+                                        Visibility="{x:Bind IsCustomized, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                                        <TextBlock
+                                            Style="{StaticResource StudioStrongMetaText}"
+                                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                            Text="{x:Bind StatusText, Mode=OneWay}" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource StudioMetaText}" Text="{x:Bind Subtitle}" />
+                            </StackPanel>
+
+                            <Border Grid.Column="2" Style="{StaticResource StudioChip}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon
+                                        FontSize="11"
+                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                        Glyph="{x:Bind ScopeGlyph}" />
+                                    <TextBlock Style="{StaticResource StudioMetaText}" Text="{x:Bind ScopeLabel}" />
+                                </StackPanel>
+                            </Border>
+
+                            <Button
+                                Grid.Column="3"
+                                Click="OnEditClick"
+                                Content="编辑"
+                                VerticalAlignment="Center" />
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+
+            <StackPanel
+                x:Name="EmptyPanel"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="8"
+                Visibility="Collapsed">
+                <FontIcon
+                    FontSize="28"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    Glyph="&#xE721;" />
+                <TextBlock
+                    HorizontalAlignment="Center"
+                    Style="{StaticResource StudioBodyText}"
+                    Text="没有匹配的应用" />
+            </StackPanel>
+        </Grid>
+
+        <InfoBar
+            x:Name="MessageBar"
+            Grid.Row="3"
+            Margin="0,12,0,16"
+            IsClosable="True"
+            IsOpen="False" />
+    </Grid>
+</Page>

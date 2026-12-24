@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:helpers="using:StartIconStudio.Helpers">
+
+    <!--  ===== 控件默认字体 =====
+          ThemeDictionaries 必须写在最前面：它之后的直接子元素会作为同一段隐式内容，
+          夹在中间会被 XAML 编译器判为重复赋值（WMC0035）。
+          控件（Button / TextBox / ComboBox / NavigationView…）默认取这个资源，改这里即全局换字体  -->
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Default">
+            <FontFamily x:Key="ContentControlThemeFontFamily">ms-appx:///Assets/Fonts/HarmonyOS_Sans_SC_Regular.ttf#HarmonyOS Sans SC</FontFamily>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+            <FontFamily x:Key="ContentControlThemeFontFamily">ms-appx:///Assets/Fonts/HarmonyOS_Sans_SC_Regular.ttf#HarmonyOS Sans SC</FontFamily>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+            <FontFamily x:Key="ContentControlThemeFontFamily">ms-appx:///Assets/Fonts/HarmonyOS_Sans_SC_Regular.ttf#HarmonyOS Sans SC</FontFamily>
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+
+    <helpers:BoolToVisibilityConverter x:Key="BoolToVisibility" />
+    <helpers:EmptyStringToVisibilityConverter x:Key="EmptyStringToVisibility" />
+
+    <!--  ===== 字体：内嵌 HarmonyOS Sans SC =====
+          Windows 设计规范要求全应用统一字体；中文字形用鸿蒙的 SC 字面，
+          Regular / Medium / Bold 三档各自绑定，避免伪粗体的糊边。  -->
+    <FontFamily x:Key="FontRegular">ms-appx:///Assets/Fonts/HarmonyOS_Sans_SC_Regular.ttf#HarmonyOS Sans SC</FontFamily>
+    <FontFamily x:Key="FontMedium">ms-appx:///Assets/Fonts/HarmonyOS_Sans_SC_Medium.ttf#HarmonyOS Sans SC</FontFamily>
+    <FontFamily x:Key="FontBold">ms-appx:///Assets/Fonts/HarmonyOS_Sans_SC_Bold.ttf#HarmonyOS Sans SC</FontFamily>
+
+    <!--  ===== 间距令牌（Fluent 4pt 网格） =====  -->
+    <x:Double x:Key="StudioSpaceXs">4</x:Double>
+    <x:Double x:Key="StudioSpaceS">8</x:Double>
+    <x:Double x:Key="StudioSpaceM">12</x:Double>
+    <x:Double x:Key="StudioSpaceL">16</x:Double>
+    <x:Double x:Key="StudioSpaceXl">24</x:Double>
+    <x:Double x:Key="StudioSpaceXxl">32</x:Double>
+    <CornerRadius x:Key="StudioCardRadius">8</CornerRadius>
+    <CornerRadius x:Key="StudioChipRadius">4</CornerRadius>
+    <CornerRadius x:Key="StudioTileRadius">8</CornerRadius>
+
+    <!--  ===== 文本样式（对齐 Windows 字体渐变 12/16 · 14/20 · 18/24 · 20/28 · 28/36） =====  -->
+    <Style x:Key="StudioPageTitle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontBold}" />
+        <Setter Property="FontSize" Value="28" />
+        <Setter Property="LineHeight" Value="36" />
+        <Setter Property="TextWrapping" Value="NoWrap" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+    </Style>
+
+    <Style x:Key="StudioPageCaption" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="LineHeight" Value="20" />
+        <Setter Property="MaxWidth" Value="760" />
+        <!--  设了 MaxWidth 之后默认的 Stretch 会让文本在可用宽度里居中，窗口一拉宽就“跑到中间”；
+              必须显式左对齐。  -->
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="TextAlignment" Value="Left" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Style>
+
+    <Style x:Key="StudioSectionTitle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontMedium}" />
+        <Setter Property="FontSize" Value="20" />
+        <Setter Property="LineHeight" Value="28" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+    </Style>
+
+    <!--  ===== 分组标题（按开发者分组时的组头） =====
+          比页面小标题低一档：16/22 Medium，跟在列表里滚动，不抢视觉。  -->
+    <Style x:Key="StudioGroupHeader" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontMedium}" />
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="LineHeight" Value="22" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+    </Style>
+
+    <Style x:Key="StudioCardTitle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontMedium}" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="LineHeight" Value="20" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+    </Style>
+
+    <Style x:Key="StudioItemTitle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontMedium}" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="LineHeight" Value="20" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+    </Style>
+
+    <Style x:Key="StudioBodyText" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="LineHeight" Value="20" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Style>
+
+    <Style x:Key="StudioMetaText" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontRegular}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="LineHeight" Value="16" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}" />
+    </Style>
+
+    <Style x:Key="StudioStrongMetaText" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontMedium}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="LineHeight" Value="16" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Style>
+
+    <Style x:Key="StudioMonoText" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="Cascadia Mono, Consolas" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="LineHeight" Value="16" />
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}" />
+    </Style>
+
+    <!--  ===== 卡片 =====  -->
+    <Style x:Key="StudioCard" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource StudioCardRadius}" />
+        <Setter Property="Padding" Value="20" />
+    </Style>
+
+    <Style x:Key="StudioCardTight" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource StudioCardRadius}" />
+        <Setter Property="Padding" Value="12" />
+    </Style>
+
+    <Style x:Key="StudioSettingsCard" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource StudioCardRadius}" />
+        <Setter Property="Padding" Value="16,14" />
+        <Setter Property="Margin" Value="0,0,0,4" />
+        <Setter Property="MinHeight" Value="64" />
+    </Style>
+
+    <!--  ===== 列表项容器：卡片底色 + 系统悬停/按下反馈 =====  -->
+    <Style x:Key="StudioAppItemContainer" TargetType="ListViewItem">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="0,0,0,4" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="CornerRadius" Value="{StaticResource StudioCardRadius}" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    </Style>
+
+    <!--  ===== 图标底座 =====  -->
+    <Style x:Key="StudioIconTile" TargetType="Border">
+        <Setter Property="Width" Value="40" />
+        <Setter Property="Height" Value="40" />
+        <Setter Property="CornerRadius" Value="{StaticResource StudioTileRadius}" />
+        <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+    </Style>
+
+    <!--  ===== 状态胶囊（当前用户 / 所有用户 / 已自定义） =====  -->
+    <Style x:Key="StudioChip" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+        <Setter Property="CornerRadius" Value="{StaticResource StudioChipRadius}" />
+        <Setter Property="Padding" Value="8,2" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!--  ===== 工具栏说明：AutoSuggestBox 的样式直接写在页面里 =====
+          给 AutoSuggestBox 套一个只含 Height/VerticalAlignment 的自定义 Style 会顶掉
+          Fluent 默认模板（并让 HorizontalContentAlignment 退回 Control 默认的 Center，
+          占位文字就跑到中间），所以这里不再提供键控样式。  -->
+
+    <!--  ===== 危险操作按钮 =====
+          基于 Accent 按钮（保留 Fluent 的悬停/按下动画），
+          红色由使用处在 ContentDialog.Resources 里覆盖 AccentButton* 画刷。  -->
+    <Style x:Key="StudioDangerButton" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}" />
+</ResourceDictionary>

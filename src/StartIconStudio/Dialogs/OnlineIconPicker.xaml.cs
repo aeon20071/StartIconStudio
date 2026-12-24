@@ -22,6 +22,7 @@ public sealed partial class OnlineIconPicker : UserControl
     private CancellationTokenSource? _searchCts;
     private StartApp? _app;
     private string _query = string.Empty;
+    private double _hostWidth;
 
     /// <summary>单色缩略图用当前主题的正文色绘制。</summary>
     private string ThumbInk =>
@@ -85,21 +86,23 @@ public sealed partial class OnlineIconPicker : UserControl
     }
 
     /// <summary>
-    /// 瓦片定宽，列数取整后把整块居中：左边和右边的留白一样宽，
-    /// 不会出现“右边空一大截”的观感。
+    /// 瓦片不再固定 76，而是按可用宽度均分：内容从左边排、每格一样宽，
+    /// 右边只留滚动条需要的那点空间，不会出现“右边空一大截”或滚动条压住图标名。
     /// </summary>
     private void OnResultHostSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        const double Tile = 76;
+        _hostWidth = e.NewSize.Width;
+        RelayoutTiles();
+    }
 
-        var available = e.NewSize.Width;
-        var columns = Math.Max(1, (int)Math.Floor(available / Tile));
-        var width = columns * Tile;
-
-        if (Math.Abs(ResultList.Width - width) > 0.5)
+    private void RelayoutTiles()
+    {
+        if (_hostWidth <= 0)
         {
-            ResultList.Width = width;
+            return;
         }
+
+        TileGridLayout.ApplyWhenReady(ResultList, _hostWidth, 76);
     }
 
     /// <summary>第一次展开面板时把候选关键词填好并直接搜一次。</summary>
@@ -274,6 +277,9 @@ public sealed partial class OnlineIconPicker : UserControl
                 _items.Add(icon);
             }
 
+            // 面板第一次出现结果时 ItemsPanelRoot 才存在，这之后再排一次瓦片宽度。
+            DispatcherQueue?.TryEnqueue(RelayoutTiles);
+
             FluentMotion.FadeSlideIn(ResultHost, 0, 0, 6);
 
             await FillThumbsAsync(results, cts.Token);
@@ -403,73 +409,11 @@ public sealed partial class OnlineIconPicker : UserControl
     }
 
     /// <summary>
-    /// SVG 走光栅化，位图（App Store 的 png）直接解码后缩放。
-    /// 第二个返回值表示“渲染出来是空白”，调用方据此把这条结果丢掉。
+    /// 缩略图渲染交给 <see cref="OnlineThumb"/>（和「在线图标」页共用同一套规则）。
     /// </summary>
-    private static (byte[]? Png, bool Blank) RenderThumb(OnlineIcon icon, byte[] bytes, string ink)
-    {
-        RasterImage? raster;
+    private static (byte[]? Png, bool Blank) RenderThumb(OnlineIcon icon, byte[] bytes, string ink) =>
+        OnlineThumb.Render(icon, bytes, ink);
 
-        if (icon.Format == "svg" || LooksLikeSvg(bytes))
-        {
-            var text = System.Text.Encoding.UTF8.GetString(bytes);
-
-            // 单色图标按当前主题的正文色渲染，不然深色主题下一片黑、看不出来。
-            var markup = icon.IsColor ? text : IconSearchService.ApplyColor(text, ink);
-            raster = ImagePipeline.RenderSvgBytes(System.Text.Encoding.UTF8.GetBytes(markup), 256);
-        }
-        else
-        {
-            raster = ImagePipeline.DecodeBytes(bytes);
-        }
-
-        if (raster is null)
-        {
-            return (null, false);
-        }
-
-        if (IsNearlyBlank(raster))
-        {
-            return (null, true);
-        }
-
-        // 与最终生成图标走同一套裁切规则：先按原始分辨率裁掉多余留白、按 92% 留边，
-        // 再缩到 96。这样列表里每个图标看起来都一样大（也和落到开始菜单后的效果一致）。
-        var normalized = ImagePipeline.NormalizeContent(raster);
-        return (ImagePipeline.EncodePng(ImagePipeline.RenderSquare(normalized, 96)), false);
-    }
-
-    /// <summary>有内容的像素不到 1% 就当作空白（BGRA，alpha 在每像素第 4 字节）。</summary>
-    private static bool IsNearlyBlank(RasterImage image)
-    {
-        var pixels = image.Pixels;
-        var visible = 0;
-        var total = image.Width * image.Height;
-        for (var i = 3; i < pixels.Length; i += 4)
-        {
-            if (pixels[i] > 24)
-            {
-                visible++;
-            }
-        }
-
-        return total == 0 || visible * 100 < total;
-    }
-
-    private static bool LooksLikeSvg(byte[] bytes)
-    {
-        foreach (var b in bytes.AsSpan(0, Math.Min(bytes.Length, 512)))
-        {
-            if (b is (byte)' ' or (byte)'\r' or (byte)'\n' or (byte)'\t' or 0xEF or 0xBB or 0xBF)
-            {
-                continue;
-            }
-
-            return b == (byte)'<';
-        }
-
-        return false;
-    }
 
     private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {

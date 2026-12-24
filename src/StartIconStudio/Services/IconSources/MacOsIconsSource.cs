@@ -15,6 +15,12 @@ public sealed class MacOsIconsSource : IconSource
     private const int DailyCallLimit = 6;
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromDays(7);
 
+    /// <summary>免费账户的自带额度（次/月），用于给用户算“还剩多少次”。</summary>
+    public const int MonthlyQuota = 50;
+
+    /// <summary>本应用每天最多真实请求几次，免得几天就把一个月的额度用光。</summary>
+    public const int DailyLimit = DailyCallLimit;
+
     private static readonly Dictionary<string, List<OnlineIcon>> Memory = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>上一次搜索给用户的说明（未配置 / 额度用完 / Key 无效），没有则为 null。</summary>
@@ -32,6 +38,22 @@ public sealed class MacOsIconsSource : IconSource
         AppSettings.Current.MacOsIconsApiKey?.Trim() ?? string.Empty;
 
     public static bool IsConfigured => ApiKey.Length > 0;
+
+    /// <summary>配了 Key 而且开关打开，这个源才会出现在下拉框里、才会真的去请求。</summary>
+    public static bool IsEnabled => IsConfigured && AppSettings.Current.MacOsIconsEnabled;
+
+    /// <summary>今天的已用次数与上限。</summary>
+    public static (int Used, int Limit) TodayUsage => (ReadUsage().TodayCount, DailyCallLimit);
+
+    /// <summary>本月的已用次数、免费额度、剩余次数（剩余按官方 50 次/月算）。</summary>
+    public static (int Used, int Quota, int Remaining) MonthUsage
+    {
+        get
+        {
+            var used = ReadUsage().MonthCount;
+            return (used, MonthlyQuota, Math.Max(0, MonthlyQuota - used));
+        }
+    }
 
     private static string CacheRoot
     {
@@ -59,6 +81,12 @@ public sealed class MacOsIconsSource : IconSource
             return new List<OnlineIcon>();
         }
 
+        if (!AppSettings.Current.MacOsIconsEnabled)
+        {
+            Notice = null;
+            return new List<OnlineIcon>();
+        }
+
         if (Memory.TryGetValue(term, out var cachedMemory))
         {
             return cachedMemory;
@@ -74,7 +102,11 @@ public sealed class MacOsIconsSource : IconSource
 
         if (!TryConsumeQuota())
         {
-            Notice = $"macOSicons 今天的调用额度（{DailyCallLimit} 次）用完了，明天再来；已缓存的关键词仍可用。";
+            var today = TodayUsage;
+            var month = MonthUsage;
+            Notice = month.Remaining <= 0
+                ? $"macOSicons 本月 {MonthlyQuota} 次免费额度已用完（本应用记录：{month.Used} 次），下个月再试；已缓存的关键词仍可用。"
+                : $"macOSicons 今天的调用次数（{today.Used}/{today.Limit}）用完了，明天再来；已缓存的关键词仍可用。";
             return new List<OnlineIcon>();
         }
 
@@ -182,33 +214,77 @@ public sealed class MacOsIconsSource : IconSource
         return bytes;
     }
 
-    /// <summary>每天最多真正打几次接口，保护免费的 50 次/月额度。</summary>
+    /// <summary>次数记录的落盘位置（和结果缓存放在一起）。</summary>
+    private static string UsagePath => Path.Combine(CacheRoot, "usage.json");
+
+    /// <summary>本应用自己记的调用次数：今天用了多少、这个月用了多少。</summary>
+    private readonly record struct Usage(int TodayCount, int MonthCount);
+
+    /// <summary>读次数记录；换天/换月时旧数字自动归零（不写盘，等下次真正调用时再落）。</summary>
+    private static Usage ReadUsage()
+    {
+        try
+        {
+            if (!File.Exists(UsagePath))
+            {
+                return default;
+            }
+
+            using var document = JsonDocument.Parse(File.ReadAllText(UsagePath));
+            var root = document.RootElement;
+            var today = DateTimeOffset.Now.ToString("yyyy-MM-dd");
+            var month = DateTimeOffset.Now.ToString("yyyy-MM");
+
+            var todayCount = root.TryGetProperty("date", out var dateNode) &&
+                             dateNode.GetString() == today &&
+                             root.TryGetProperty("count", out var countNode) &&
+                             countNode.TryGetInt32(out var saved)
+                ? saved
+                : 0;
+
+            var monthCount = root.TryGetProperty("month", out var monthNode) &&
+                             monthNode.GetString() == month &&
+                             root.TryGetProperty("monthCount", out var monthCountNode) &&
+                             monthCountNode.TryGetInt32(out var savedMonth)
+                ? savedMonth
+                : 0;
+
+            // 旧版记录里只有当天次数（没有 month/monthCount），同一天的话按本月也算进去，
+            // 免得出现“今天 6/6、本月 0/50”这种自相矛盾的读数。
+            if (monthCount < todayCount)
+            {
+                monthCount = todayCount;
+            }
+
+            return new Usage(todayCount, monthCount);
+        }
+        catch (Exception ex)
+        {
+            StartupDiagnostics.Write(ex);
+            return default;
+        }
+    }
+
+    /// <summary>每天最多 6 次、每月最多 50 次（官方免费额度），超了只吃缓存。</summary>
     private static bool TryConsumeQuota()
     {
         try
         {
-            var path = Path.Combine(CacheRoot, "usage.json");
-            var today = DateTimeOffset.Now.ToString("yyyy-MM-dd");
-            var count = 0;
-
-            if (File.Exists(path))
-            {
-                using var document = JsonDocument.Parse(File.ReadAllText(path));
-                if (document.RootElement.TryGetProperty("date", out var dateNode) &&
-                    dateNode.GetString() == today &&
-                    document.RootElement.TryGetProperty("count", out var countNode) &&
-                    countNode.TryGetInt32(out var saved))
-                {
-                    count = saved;
-                }
-            }
-
-            if (count >= DailyCallLimit)
+            var usage = ReadUsage();
+            if (usage.TodayCount >= DailyCallLimit || usage.MonthCount >= MonthlyQuota)
             {
                 return false;
             }
 
-            File.WriteAllText(path, JsonSerializer.Serialize(new { date = today, count = count + 1 }));
+            var payload = new
+            {
+                date = DateTimeOffset.Now.ToString("yyyy-MM-dd"),
+                count = usage.TodayCount + 1,
+                month = DateTimeOffset.Now.ToString("yyyy-MM"),
+                monthCount = usage.MonthCount + 1,
+            };
+
+            File.WriteAllText(UsagePath, JsonSerializer.Serialize(payload));
             return true;
         }
         catch (Exception ex)

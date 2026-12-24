@@ -4,11 +4,14 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using StartIconStudio.Helpers;
 using StartIconStudio.Services;
+using StartIconStudio.Services.IconSources;
 
 namespace StartIconStudio.Views;
 
 public sealed partial class SettingsPage : Page
 {
+    private bool _hydrating;
+
     public SettingsPage()
     {
         InitializeComponent();
@@ -18,6 +21,9 @@ public sealed partial class SettingsPage : Page
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         FluentMotion.FadeSlideIn(HeaderPanel, 0, 0, 12);
+
+        // 装载期间会改一堆控件的值，别让它们触发“保存并弹提示”，也别让页面滚到中间去。
+        _hydrating = true;
 
         ThemeBox.SelectedIndex = Math.Clamp(AppSettings.Current.Theme, 0, 2);
         AuxiliarySwitch.IsOn = AppSettings.Current.IncludeAuxiliary;
@@ -38,6 +44,31 @@ public sealed partial class SettingsPage : Page
         MacOsIconsStatusText.Text = key.Length == 0
             ? "未配置（该源不会出现在在线查找里）"
             : "已配置。在线查找图标的下拉框里会出现「macOSicons」（免费额度 50 次/月）。";
+
+        MacOsIconsToggle.IsOn = AppSettings.Current.MacOsIconsEnabled;
+        RefreshMacOsIconsUsage();
+
+        // 从别的页面回来时可能停在半截，统一从顶部开始看。
+        DispatcherQueue?.TryEnqueue(() =>
+        {
+            SettingsScroll.ChangeView(null, 0, null, true);
+            _hydrating = false;
+        });
+    }
+
+    /// <summary>把「今天用了多少 / 本月还剩多少」写到卡片上，改完 Key 或测试完都要刷新。</summary>
+    private void RefreshMacOsIconsUsage()
+    {
+        var today = MacOsIconsSource.TodayUsage;
+        var month = MacOsIconsSource.MonthUsage;
+
+        MacOsIconsUsageText.Text =
+            $"本应用记录的调用：今天 {today.Used} / {today.Limit} 次，本月 {month.Used} / {month.Quota} 次，还剩 {month.Remaining} 次。";
+
+        // 没配 Key 时按钮没意义；开关只在配了 Key 之后才有作用。
+        var configured = MacOsIconsSource.IsConfigured;
+        MacOsIconsToggle.IsEnabled = configured;
+        MacOsIconsTestButton.IsEnabled = configured;
     }
 
     private void OnThemeChanged(object sender, SelectionChangedEventArgs e)
@@ -273,6 +304,7 @@ public sealed partial class SettingsPage : Page
         ShowStatus(
             key.Length == 0 ? "已清除 macOSicons API Key。" : "已保存 macOSicons API Key。",
             InfoBarSeverity.Success);
+        RefreshMacOsIconsUsage();
     }
 
     private async void OnTestMacOsIconsKey(object sender, RoutedEventArgs e)
@@ -284,13 +316,46 @@ public sealed partial class SettingsPage : Page
             return;
         }
 
+        var today = MacOsIconsSource.TodayUsage;
+        var month = MacOsIconsSource.MonthUsage;
+        if (today.Used >= today.Limit || month.Remaining <= 0)
+        {
+            ShowStatus(
+                month.Remaining <= 0
+                    ? $"本月 {month.Quota} 次额度已用完，测试也会被拒。"
+                    : $"今天已调用 {today.Used}/{today.Limit} 次，明天再测。",
+                InfoBarSeverity.Warning);
+            return;
+        }
+
+        // 测试会真实打一次接口、占 1 次额度，先说清楚再动手。
+        var confirm = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "测试会消耗 1 次调用",
+            Content = new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                Text = $"macOSicons 的免费额度是每月 {month.Quota} 次，本应用记录的用量：本月已用 {month.Used} 次、剩 {month.Remaining} 次；今天 {today.Used}/{today.Limit} 次。\n\n" +
+                       "点「测试」会真实请求一次接口（关键词 Safari），成功后扣掉 1 次。",
+            },
+            PrimaryButtonText = "测试",
+            CloseButtonText = "算了",
+            DefaultButton = ContentDialogButton.Close,
+        };
+
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
         // 测试用当前输入框里的 Key，不要求先保存。
         var previous = AppSettings.Current.MacOsIconsApiKey;
         AppSettings.Current.MacOsIconsApiKey = key;
         IconSearchService.RefreshSources();
 
         MacOsIconsTestButton.IsEnabled = false;
-        MacOsIconsStatusText.Text = "正在测试…";
+        MacOsIconsStatusText.Text = "正在测试（已占用 1 次额度）…";
 
         try
         {
@@ -320,7 +385,26 @@ public sealed partial class SettingsPage : Page
             // 测试用的临时 Key 不落盘，是否保存由「保存」按钮决定。
             AppSettings.Current.MacOsIconsApiKey = previous;
             IconSearchService.RefreshSources();
-            MacOsIconsTestButton.IsEnabled = true;
+            RefreshMacOsIconsUsage();
+            MacOsIconsTestButton.IsEnabled = MacOsIconsSource.IsConfigured;
         }
+    }
+
+    private void OnMacOsIconsToggled(object sender, RoutedEventArgs e)
+    {
+        if (MacOsIconsToggle is null || _hydrating)
+        {
+            return;
+        }
+
+        AppSettings.Current.MacOsIconsEnabled = MacOsIconsToggle.IsOn;
+        AppSettings.Current.Save();
+        IconSearchService.RefreshSources();
+
+        ShowStatus(
+            MacOsIconsToggle.IsOn
+                ? "在线查找里已启用 macOSicons。"
+                : "已停用 macOSicons，在线查找不会再用它（也不消耗额度）。",
+            InfoBarSeverity.Success);
     }
 }

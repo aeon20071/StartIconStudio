@@ -1,0 +1,333 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="StartIconStudio.Views.OnlinePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:StartIconStudio.Models"
+    NavigationCacheMode="Enabled">
+
+    <Grid Padding="28,20,28,0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel
+            x:Name="HeaderPanel"
+            Grid.Row="0"
+            Margin="0,0,0,20"
+            Spacing="4">
+            <TextBlock Style="{StaticResource StudioPageTitle}" Text="在线图标" />
+            <TextBlock
+                Style="{StaticResource StudioPageCaption}"
+                Text="直接在这一页搜图标：左边挑图，右边挑要替换的开始菜单应用，一次点完。这里的图标来自公开图标库，下载后同样走「备份与还原」，随时可以撤回。" />
+        </StackPanel>
+
+        <Grid
+            x:Name="ToolbarPanel"
+            Grid.Row="1"
+            Margin="0,0,0,12"
+            ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="220" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <AutoSuggestBox
+                x:Name="SearchBox"
+                Height="32"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Left"
+                PlaceholderText="搜索图标，英文关键词更准（chrome / adobe / wechat）"
+                QueryIcon="Find"
+                QuerySubmitted="OnQuerySubmitted"
+                VerticalAlignment="Center"
+                VerticalContentAlignment="Center" />
+
+            <ComboBox
+                x:Name="SourceBox"
+                Grid.Column="1"
+                MinWidth="150"
+                Height="32"
+                VerticalAlignment="Center"
+                SelectionChanged="OnSourceChanged"
+                ToolTipService.ToolTip="切换图标源；「全部来源」会合并各源结果" />
+
+            <ComboBox
+                x:Name="ColorBox"
+                Grid.Column="2"
+                MinWidth="104"
+                Height="32"
+                VerticalAlignment="Center"
+                SelectionChanged="OnColorChanged"
+                ToolTipService.ToolTip="单色图标可以换成这些颜色；彩色图标保持原样">
+                <ComboBoxItem Content="原色" Tag="" />
+                <ComboBoxItem Content="白色" Tag="FFFFFF" />
+                <ComboBoxItem Content="黑色" Tag="1B1B1B" />
+                <ComboBoxItem Content="冰蓝" Tag="4CC2FF" />
+                <ComboBoxItem Content="暖橙" Tag="FF9A3D" />
+            </ComboBox>
+
+            <ProgressRing
+                x:Name="SearchRing"
+                Grid.Column="3"
+                Width="20"
+                Height="20"
+                VerticalAlignment="Center"
+                IsActive="False" />
+        </Grid>
+
+        <Grid
+            Grid.Row="2"
+            ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="320" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <!--  左：搜索结果  -->
+            <Border Style="{StaticResource StudioCardTight}">
+                <Grid x:Name="ResultHost" SizeChanged="OnResultHostSizeChanged">
+                    <GridView
+                        x:Name="ResultList"
+                        Padding="4"
+                        HorizontalAlignment="Stretch"
+                        IsItemClickEnabled="False"
+                        SelectionChanged="OnIconSelectionChanged"
+                        SelectionMode="Single"
+                        VerticalAlignment="Stretch"
+                        Visibility="Collapsed">
+                        <GridView.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <ItemsWrapGrid Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </GridView.ItemsPanel>
+                        <GridView.ItemContainerStyle>
+                            <Style TargetType="GridViewItem">
+                                <Setter Property="Margin" Value="0" />
+                                <Setter Property="Padding" Value="0" />
+                                <Setter Property="MinWidth" Value="0" />
+                                <Setter Property="MinHeight" Value="0" />
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                            </Style>
+                        </GridView.ItemContainerStyle>
+                        <GridView.ItemTemplate>
+                            <DataTemplate x:DataType="models:OnlineIcon">
+                                <Grid
+                                    Padding="2"
+                                    RowSpacing="6"
+                                    ToolTipService.ToolTip="{x:Bind Detail, Mode=OneWay}">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <Border
+                                        Width="52"
+                                        Height="52"
+                                        HorizontalAlignment="Center"
+                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                        CornerRadius="10">
+                                        <Grid>
+                                            <Image
+                                                Width="36"
+                                                Height="36"
+                                                HorizontalAlignment="Center"
+                                                VerticalAlignment="Center"
+                                                Source="{x:Bind Thumb, Mode=OneWay}"
+                                                Stretch="Uniform" />
+                                            <ProgressRing
+                                                Width="16"
+                                                Height="16"
+                                                HorizontalAlignment="Center"
+                                                VerticalAlignment="Center"
+                                                IsActive="{x:Bind IsLoading, Mode=OneWay}"
+                                                Visibility="{x:Bind LoadingVisibility, Mode=OneWay}" />
+                                            <FontIcon
+                                                FontSize="14"
+                                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                Glyph="&#xE783;"
+                                                HorizontalAlignment="Center"
+                                                VerticalAlignment="Center"
+                                                Visibility="{x:Bind FailedVisibility, Mode=OneWay}" />
+                                        </Grid>
+                                    </Border>
+
+                                    <TextBlock
+                                        Grid.Row="1"
+                                        HorizontalAlignment="Stretch"
+                                        MaxLines="1"
+                                        Style="{StaticResource StudioMetaText}"
+                                        Text="{x:Bind Label}"
+                                        TextAlignment="Center"
+                                        TextTrimming="CharacterEllipsis" />
+                                </Grid>
+                            </DataTemplate>
+                        </GridView.ItemTemplate>
+                    </GridView>
+
+                    <StackPanel
+                        x:Name="EmptyState"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Spacing="8">
+                        <FontIcon
+                            FontSize="28"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Glyph="&#xE721;" />
+                        <TextBlock
+                            x:Name="EmptyText"
+                            HorizontalAlignment="Center"
+                            Style="{StaticResource StudioBodyText}"
+                            Text="输入关键词开始搜索" />
+                        <TextBlock
+                            x:Name="EmptyHint"
+                            HorizontalAlignment="Center"
+                            MaxWidth="420"
+                            Style="{StaticResource StudioMetaText}"
+                            Text="搜到图后，在右边挑一个开始菜单应用，点「替换图标」就完成了。"
+                            TextAlignment="Center"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <ProgressRing
+                        x:Name="Busy"
+                        Width="24"
+                        Height="24"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        IsActive="False" />
+                </Grid>
+            </Border>
+
+            <!--  右：目标应用  -->
+            <Border
+                Grid.Column="1"
+                Width="352"
+                Style="{StaticResource StudioSettingsCard}">
+                <Grid RowSpacing="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Spacing="2">
+                        <TextBlock Style="{StaticResource StudioCardTitle}" Text="替换到哪个应用" />
+                        <TextBlock
+                            Style="{StaticResource StudioMetaText}"
+                            Text="只列出开始菜单里的桌面程序；商店条目不在可替换范围内。"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <AutoSuggestBox
+                        x:Name="AppSearchBox"
+                        Grid.Row="1"
+                        Height="32"
+                        HorizontalContentAlignment="Left"
+                        PlaceholderText="搜索应用名"
+                        QueryIcon="Find"
+                        TextChanged="OnAppSearchTextChanged"
+                        VerticalContentAlignment="Center" />
+
+                    <Grid Grid.Row="2">
+                        <ListView
+                            x:Name="AppList"
+                            Padding="0"
+                            ItemContainerStyle="{StaticResource StudioAppItemContainer}"
+                            SelectionMode="Single"
+                            SelectionChanged="OnAppSelectionChanged">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="models:StartApp">
+                                    <Grid
+                                        MinHeight="52"
+                                        Padding="8,6"
+                                        ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <Border Style="{StaticResource StudioIconTile}">
+                                            <Image
+                                                Width="24"
+                                                Height="24"
+                                                Source="{x:Bind IconSource, Mode=OneWay}"
+                                                Stretch="Uniform" />
+                                        </Border>
+
+                                        <StackPanel
+                                            Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            Spacing="1">
+                                            <TextBlock
+                                                MaxLines="1"
+                                                Style="{StaticResource StudioItemTitle}"
+                                                Text="{x:Bind Name, Mode=OneWay}"
+                                                TextTrimming="CharacterEllipsis" />
+                                            <TextBlock
+                                                MaxLines="1"
+                                                Style="{StaticResource StudioMetaText}"
+                                                Text="{x:Bind Subtitle}"
+                                                TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+
+                        <ProgressRing
+                            x:Name="AppRing"
+                            Width="20"
+                            Height="20"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            IsActive="False" />
+
+                        <TextBlock
+                            x:Name="AppEmptyText"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource StudioMetaText}"
+                            Text="没有匹配的应用"
+                            Visibility="Collapsed" />
+                    </Grid>
+
+                    <StackPanel
+                        Grid.Row="3"
+                        Spacing="8">
+                        <TextBlock
+                            x:Name="TargetText"
+                            Style="{StaticResource StudioMetaText}"
+                            Text="还没有选中要替换的应用"
+                            TextTrimming="CharacterEllipsis" />
+                        <Button
+                            x:Name="ApplyButton"
+                            HorizontalAlignment="Stretch"
+                            Click="OnApplyClick"
+                            IsEnabled="False"
+                            Style="{StaticResource AccentButtonStyle}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon FontSize="14" Glyph="&#xE73E;" />
+                                <TextBlock Text="替换图标" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <InfoBar
+            x:Name="MessageBar"
+            Grid.Row="3"
+            Margin="0,12,0,16"
+            IsClosable="True"
+            IsOpen="False" />
+    </Grid>
+</Page>

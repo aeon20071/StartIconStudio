@@ -21,6 +21,7 @@
         </StackPanel>
 
         <ScrollViewer
+            x:Name="SettingsScroll"
             Grid.Row="1"
             HorizontalScrollBarVisibility="Disabled"
             VerticalScrollBarVisibility="Auto">
@@ -249,8 +250,44 @@
                                 x:Name="MacOsIconsTestButton"
                                 Grid.Column="2"
                                 Click="OnTestMacOsIconsKey"
-                                Content="测试连接" />
+                                ToolTipService.ToolTip="会真实请求一次接口，占用 1 次调用额度">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="测试连接" />
+                                    <TextBlock
+                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                        Style="{StaticResource StudioMetaText}"
+                                        Text="消耗 1 次" />
+                                </StackPanel>
+                            </Button>
                         </Grid>
+
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Style="{StaticResource StudioCardTitle}" Text="在在线查找里使用 macOSicons" />
+                                <TextBlock
+                                    Style="{StaticResource StudioMetaText}"
+                                    Text="关掉后这个源不会出现在来源列表里，也不会消耗额度；其它四个源照常可用。"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch
+                                x:Name="MacOsIconsToggle"
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                MinWidth="0"
+                                OffContent="关闭"
+                                OnContent="开启"
+                                Toggled="OnMacOsIconsToggled" />
+                        </Grid>
+
+                        <TextBlock
+                            x:Name="MacOsIconsUsageText"
+                            Style="{StaticResource StudioMetaText}"
+                            Text=""
+                            TextWrapping="Wrap" />
 
                         <TextBlock
                             x:Name="MacOsIconsStatusText"

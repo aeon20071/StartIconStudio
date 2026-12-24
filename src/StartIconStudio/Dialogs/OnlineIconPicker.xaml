@@ -84,7 +84,7 @@
                 <GridView
                     x:Name="ResultList"
                     Padding="0"
-                    HorizontalAlignment="Center"
+                    HorizontalAlignment="Stretch"
                     Height="214"
                     IsItemClickEnabled="True"
                     ItemClick="OnItemClick"
@@ -109,8 +109,7 @@
                     <GridView.ItemTemplate>
                         <DataTemplate x:DataType="models:OnlineIcon">
                             <Grid
-                                Width="76"
-                                Padding="1"
+                                Padding="2,0"
                                 RowSpacing="6"
                                 ToolTipService.ToolTip="{x:Bind Detail, Mode=OneWay}">
                                 <Grid.RowDefinitions>

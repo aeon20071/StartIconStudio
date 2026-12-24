@@ -58,7 +58,7 @@ public static class IconSearchService
     {
         var list = new List<IconSource> { Dashboard, SelfHosted, AppStore };
 
-        if (MacOsIconsSource.IsConfigured)
+        if (MacOsIconsSource.IsEnabled)
         {
             list.Add(MacOsIcons);
         }

@@ -161,6 +161,7 @@ public sealed partial class MainWindow : Window
                 "backups" => typeof(BackupsPage),
                 "cleanup" => typeof(CleanupPage),
                 "pack" => typeof(IconPackPage),
+                "online" => typeof(OnlinePage),
                 _ => typeof(AppsPage),
             };
         }

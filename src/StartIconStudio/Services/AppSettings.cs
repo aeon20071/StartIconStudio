@@ -33,6 +33,9 @@ public sealed class AppSettings
     /// <summary>macOSicons 官方 API 的 Key（免费账户自带，50 次/月）；为空表示不启用该源。</summary>
     public string? MacOsIconsApiKey { get; set; }
 
+    /// <summary>是否把 macOSicons 放进在线查找的来源列表（关掉后省额度，其它源照常）。</summary>
+    public bool MacOsIconsEnabled { get; set; } = true;
+
     /// <summary>上次窗口宽度（物理像素），0 表示用默认尺寸。</summary>
     public int WindowWidth { get; set; }
 

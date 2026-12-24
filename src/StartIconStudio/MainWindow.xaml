@@ -60,6 +60,11 @@
                         <FontIcon Glyph="&#xE71D;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem Content="在线图标" Tag="online">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE774;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem Content="整理" Tag="cleanup">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE74D;" />

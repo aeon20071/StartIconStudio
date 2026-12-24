@@ -30,6 +30,9 @@ public sealed class AppSettings
     /// <summary>上次使用的图标包路径，下次打开图标包页时自动载入。</summary>
     public string? LastIconPack { get; set; }
 
+    /// <summary>macOSicons 官方 API 的 Key（免费账户自带，50 次/月）；为空表示不启用该源。</summary>
+    public string? MacOsIconsApiKey { get; set; }
+
     /// <summary>上次窗口宽度（物理像素），0 表示用默认尺寸。</summary>
     public int WindowWidth { get; set; }
 

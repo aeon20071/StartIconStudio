@@ -77,10 +77,14 @@
         </Grid>
 
         <Border Style="{StaticResource StudioCardTight}">
-            <Grid x:Name="ResultHost" MinHeight="140">
+            <Grid
+                x:Name="ResultHost"
+                MinHeight="140"
+                SizeChanged="OnResultHostSizeChanged">
                 <GridView
                     x:Name="ResultList"
                     Padding="0"
+                    HorizontalAlignment="Center"
                     Height="214"
                     IsItemClickEnabled="True"
                     ItemClick="OnItemClick"
@@ -92,12 +96,22 @@
                             <ItemsWrapGrid Orientation="Horizontal" />
                         </ItemsPanelTemplate>
                     </GridView.ItemsPanel>
+                    <GridView.ItemContainerStyle>
+                        <Style TargetType="GridViewItem">
+                            <Setter Property="Margin" Value="0" />
+                            <Setter Property="Padding" Value="0" />
+                            <Setter Property="MinWidth" Value="0" />
+                            <Setter Property="MinHeight" Value="0" />
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                        </Style>
+                    </GridView.ItemContainerStyle>
                     <GridView.ItemTemplate>
                         <DataTemplate x:DataType="models:OnlineIcon">
                             <Grid
                                 Width="76"
                                 Padding="1"
-                                RowSpacing="4"
+                                RowSpacing="6"
                                 ToolTipService.ToolTip="{x:Bind Detail, Mode=OneWay}">
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
@@ -107,33 +121,41 @@
                                 <Border
                                     Width="44"
                                     Height="44"
-                                    HorizontalAlignment="Left"
+                                    HorizontalAlignment="Center"
                                     Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                                     CornerRadius="8">
                                     <Grid>
                                         <Image
                                             Width="30"
                                             Height="30"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
                                             Source="{x:Bind Thumb, Mode=OneWay}"
                                             Stretch="Uniform" />
                                         <ProgressRing
                                             Width="16"
                                             Height="16"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
                                             IsActive="{x:Bind IsLoading, Mode=OneWay}"
                                             Visibility="{x:Bind LoadingVisibility, Mode=OneWay}" />
                                         <FontIcon
                                             FontSize="14"
                                             Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                             Glyph="&#xE783;"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
                                             Visibility="{x:Bind FailedVisibility, Mode=OneWay}" />
                                     </Grid>
                                 </Border>
 
                                 <TextBlock
                                     Grid.Row="1"
+                                    HorizontalAlignment="Stretch"
                                     MaxLines="1"
                                     Style="{StaticResource StudioMetaText}"
                                     Text="{x:Bind Label}"
+                                    TextAlignment="Center"
                                     TextTrimming="CharacterEllipsis" />
                             </Grid>
                         </DataTemplate>

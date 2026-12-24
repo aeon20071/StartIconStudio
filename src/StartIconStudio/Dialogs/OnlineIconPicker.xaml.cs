@@ -84,6 +84,24 @@ public sealed partial class OnlineIconPicker : UserControl
         }
     }
 
+    /// <summary>
+    /// 瓦片定宽，列数取整后把整块居中：左边和右边的留白一样宽，
+    /// 不会出现“右边空一大截”的观感。
+    /// </summary>
+    private void OnResultHostSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        const double Tile = 76;
+
+        var available = e.NewSize.Width;
+        var columns = Math.Max(1, (int)Math.Floor(available / Tile));
+        var width = columns * Tile;
+
+        if (Math.Abs(ResultList.Width - width) > 0.5)
+        {
+            ResultList.Width = width;
+        }
+    }
+
     /// <summary>第一次展开面板时把候选关键词填好并直接搜一次。</summary>
     public void Initialize(StartApp app)
     {
@@ -215,6 +233,15 @@ public sealed partial class OnlineIconPicker : UserControl
 
             if (results.Count == 0)
             {
+                var notice = IconSearchService.LastNotice;
+                if (!string.IsNullOrWhiteSpace(notice))
+                {
+                    ErrorBar.Severity = InfoBarSeverity.Warning;
+                    ErrorBar.Title = "一个来源没成功";
+                    ErrorBar.Message = notice;
+                    ErrorBar.IsOpen = true;
+                }
+
                 ShowEmpty($"没有找到「{query}」相关的图标，换个英文关键词试试");
                 return;
             }
@@ -224,6 +251,13 @@ public sealed partial class OnlineIconPicker : UserControl
                 ErrorBar.Severity = InfoBarSeverity.Informational;
                 ErrorBar.Title = "换了个关键词";
                 ErrorBar.Message = $"「{query}」没有搜到，已自动改用「{used}」。";
+                ErrorBar.IsOpen = true;
+            }
+            else if (!string.IsNullOrWhiteSpace(IconSearchService.LastNotice))
+            {
+                ErrorBar.Severity = InfoBarSeverity.Warning;
+                ErrorBar.Title = "一个来源没成功";
+                ErrorBar.Message = IconSearchService.LastNotice;
                 ErrorBar.IsOpen = true;
             }
 
@@ -382,12 +416,11 @@ public sealed partial class OnlineIconPicker : UserControl
 
             // 单色图标按当前主题的正文色渲染，不然深色主题下一片黑、看不出来。
             var markup = icon.IsColor ? text : IconSearchService.ApplyColor(text, ink);
-            raster = ImagePipeline.RenderSvgBytes(System.Text.Encoding.UTF8.GetBytes(markup), 96);
+            raster = ImagePipeline.RenderSvgBytes(System.Text.Encoding.UTF8.GetBytes(markup), 256);
         }
         else
         {
-            var decoded = ImagePipeline.DecodeBytes(bytes);
-            raster = decoded is null ? null : ImagePipeline.RenderSquare(decoded, 96);
+            raster = ImagePipeline.DecodeBytes(bytes);
         }
 
         if (raster is null)
@@ -400,7 +433,10 @@ public sealed partial class OnlineIconPicker : UserControl
             return (null, true);
         }
 
-        return (ImagePipeline.EncodePng(raster), false);
+        // 与最终生成图标走同一套裁切规则：先按原始分辨率裁掉多余留白、按 92% 留边，
+        // 再缩到 96。这样列表里每个图标看起来都一样大（也和落到开始菜单后的效果一致）。
+        var normalized = ImagePipeline.NormalizeContent(raster);
+        return (ImagePipeline.EncodePng(ImagePipeline.RenderSquare(normalized, 96)), false);
     }
 
     /// <summary>有内容的像素不到 1% 就当作空白（BGRA，alpha 在每像素第 4 字节）。</summary>

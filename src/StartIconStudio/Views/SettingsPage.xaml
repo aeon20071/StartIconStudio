@@ -196,12 +196,77 @@
                     </Grid>
                 </Border>
 
+                <TextBlock
+                    Margin="0,20,0,8"
+                    Style="{StaticResource StudioSectionTitle}"
+                    Text="在线图标" />
+
+                <Border Style="{StaticResource StudioSettingsCard}">
+                    <StackPanel Spacing="10">
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Style="{StaticResource StudioCardTitle}" Text="macOSicons API Key" />
+                                <TextBlock
+                                    Style="{StaticResource StudioMetaText}"
+                                    Text="填上 Key，在线查找图标里就会多出「macOSicons」源（25000+ macOS 应用图标）。免费账户每月 50 次。"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <HyperlinkButton
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                Click="OnOpenMacOsIconsDashboard"
+                                ToolTipService.ToolTip="在浏览器里打开 macOSicons 的 API 面板，登录后即可看到自己的 Key">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon FontSize="12" Glyph="&#xE774;" />
+                                    <TextBlock Text="获取免费 Key" />
+                                </StackPanel>
+                            </HyperlinkButton>
+                        </Grid>
+
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox
+                                x:Name="MacOsIconsKeyBox"
+                                PlaceholderText="粘贴 macOSicons 的 x-api-key"
+                                FontFamily="Cascadia Mono, Consolas"
+                                TextChanged="OnMacOsIconsKeyChanged" />
+                            <Button
+                                x:Name="MacOsIconsSaveButton"
+                                Grid.Column="1"
+                                Click="OnSaveMacOsIconsKey"
+                                Content="保存"
+                                IsEnabled="False"
+                                Style="{StaticResource AccentButtonStyle}" />
+                            <Button
+                                x:Name="MacOsIconsTestButton"
+                                Grid.Column="2"
+                                Click="OnTestMacOsIconsKey"
+                                Content="测试连接" />
+                        </Grid>
+
+                        <TextBlock
+                            x:Name="MacOsIconsStatusText"
+                            Style="{StaticResource StudioMetaText}"
+                            Text="未配置（该源不会出现在在线查找里）"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
                 <Border Margin="0,12,0,0" Style="{StaticResource StudioSettingsCard}">
                     <StackPanel Spacing="4">
                         <TextBlock Style="{StaticResource StudioCardTitle}" Text="开始菜单图标工作室" />
                         <TextBlock
                             Style="{StaticResource StudioMetaText}"
-                            Text="WinUI 3 · Windows App SDK · 本地处理，不联网、不上传任何图标或应用信息。" />
+                            Text="WinUI 3 · Windows App SDK · 图标生成与备份全在本地完成；只有「在线查找图标」会访问图标站点。"
+                            TextWrapping="Wrap" />
                         <TextBlock x:Name="VersionText" Style="{StaticResource StudioMetaText}" Text="版本 1.0.0" />
                     </StackPanel>
                 </Border>

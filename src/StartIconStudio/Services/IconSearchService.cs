@@ -13,34 +13,60 @@ public static class IconSearchService
     /// <summary>“全部”在下拉框里的占位 id。</summary>
     public const string AllSourcesId = "";
 
+    /// <summary>macOSicons 需要 API Key，是可选源（没配 Key 就不出现在下拉框里）。</summary>
+    public const string MacOsIconsId = "macosicons";
+
     private static readonly IconifySource Iconify = new();
 
-    private static readonly IconSource[] AllSources =
-    {
-        // 顺序有讲究：真实应用 logo（Dashboard / selfh.st / App Store）排在前面，
-        // Iconify 那种一套里十几个单色变体的放最后，“全部来源”下第一屏才像应用图标。
-        new RepoIconSource(
-            "dashboard",
-            "Dashboard Icons",
-            "4000+ 应用与服务图标 · SVG",
-            "homarr-labs/dashboard-icons",
-            "main",
-            "svg",
-            "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@main/svg"),
-        new RepoIconSource(
-            "selfhst",
-            "selfh.st 图标库",
-            "7700+ 应用图标 · SVG",
-            "selfhst/icons",
-            "main",
-            "svg",
-            "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg"),
-        new AppStoreIconSource(),
-        Iconify,
-    };
+    private static readonly MacOsIconsSource MacOsIcons = new();
 
-    /// <summary>下拉框里的源列表。</summary>
-    public static IReadOnlyList<IconSource> Sources => AllSources;
+    private static readonly IconSource Dashboard = new RepoIconSource(
+        "dashboard",
+        "Dashboard Icons",
+        "4000+ 应用与服务图标 · SVG",
+        "homarr-labs/dashboard-icons",
+        "main",
+        "svg",
+        "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@main/svg");
+
+    private static readonly IconSource SelfHosted = new RepoIconSource(
+        "selfhst",
+        "selfh.st 图标库",
+        "7700+ 应用图标 · SVG",
+        "selfhst/icons",
+        "main",
+        "svg",
+        "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg");
+
+    private static readonly IconSource AppStore = new AppStoreIconSource();
+
+    private static IconSource[]? _sources;
+
+    /// <summary>下拉框里的源列表（设置里改了 macOSicons 的 Key 之后要调用 RefreshSources）。</summary>
+    public static IReadOnlyList<IconSource> Sources => _sources ??= BuildSources();
+
+    /// <summary>上一个源在这次搜索前后想告诉用户的事（未配置 Key / 额度用完等）。</summary>
+    public static string? LastNotice { get; private set; }
+
+    public static void RefreshSources() => _sources = null;
+
+    /// <summary>
+    /// 顺序有讲究：真实应用 logo 排在前面，Iconify 那种一套里十几个单色变体的放最后，
+    /// “全部来源”下第一屏才像应用图标。
+    /// </summary>
+    private static IconSource[] BuildSources()
+    {
+        var list = new List<IconSource> { Dashboard, SelfHosted, AppStore };
+
+        if (MacOsIconsSource.IsConfigured)
+        {
+            list.Add(MacOsIcons);
+        }
+
+        list.Add(Iconify);
+
+        return list.ToArray();
+    }
 
     public static string CacheDirectory
     {
@@ -112,9 +138,12 @@ public static class IconSearchService
             return new List<OnlineIcon>();
         }
 
+        var all = Sources;
         var selected = string.IsNullOrEmpty(sourceId)
-            ? AllSources
-            : AllSources.Where(s => string.Equals(s.Id, sourceId, StringComparison.OrdinalIgnoreCase)).ToArray();
+            ? all.ToArray()
+            : all.Where(s => string.Equals(s.Id, sourceId, StringComparison.OrdinalIgnoreCase)).ToArray();
+
+        LastNotice = null;
 
         var tasks = selected.Select(async source =>
         {
@@ -138,6 +167,8 @@ public static class IconSearchService
         {
             return new List<OnlineIcon>();
         }
+
+        LastNotice = selected.Any(s => s is MacOsIconsSource) ? MacOsIcons.Notice : null;
 
         if (sets.Length == 1)
         {
@@ -185,9 +216,10 @@ public static class IconSearchService
     private static int SourcePriority(OnlineIcon icon) => icon.SourceId switch
     {
         "appstore" => 0,
-        "dashboard" => 1,
-        "selfhst" => 2,
-        _ => 3,
+        "macosicons" => 1,
+        "dashboard" => 2,
+        "selfhst" => 3,
+        _ => 4,
     };
 
     /// <summary>chrome-fill / Chrome Fill / Chrome_Fill 视为同一个名字。</summary>
@@ -206,7 +238,7 @@ public static class IconSearchService
     }
 
     public static IconSource? SourceFor(OnlineIcon icon) =>
-        AllSources.FirstOrDefault(s => string.Equals(s.Id, icon.SourceId, StringComparison.OrdinalIgnoreCase));
+        Sources.FirstOrDefault(s => string.Equals(s.Id, icon.SourceId, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>批量取原图，返回 FullName → 字节（SVG 文本或位图文件）。</summary>
     public static async Task<Dictionary<string, byte[]>> FetchManyAsync(

@@ -31,6 +31,13 @@ public sealed partial class SettingsPage : Page
 
         DataPathText.Text = CustomizationStore.Root;
         VersionText.Text = "版本 " + (Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0");
+
+        var key = AppSettings.Current.MacOsIconsApiKey?.Trim() ?? string.Empty;
+        MacOsIconsKeyBox.Text = key;
+        MacOsIconsSaveButton.IsEnabled = false;
+        MacOsIconsStatusText.Text = key.Length == 0
+            ? "未配置（该源不会出现在在线查找里）"
+            : "已配置。在线查找图标的下拉框里会出现「macOSicons」（免费额度 50 次/月）。";
     }
 
     private void OnThemeChanged(object sender, SelectionChangedEventArgs e)
@@ -220,5 +227,100 @@ public sealed partial class SettingsPage : Page
         StatusBar.Severity = severity;
         StatusBar.Message = message;
         StatusBar.IsOpen = true;
+    }
+
+    private void OnOpenMacOsIconsDashboard(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("https://macosicons.com/zh/developers/dashboard")
+            {
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            StartupDiagnostics.Write(ex);
+            ShowStatus("打不开浏览器：" + ex.Message, InfoBarSeverity.Error);
+        }
+    }
+
+    private void OnMacOsIconsKeyChanged(object sender, TextChangedEventArgs e)
+    {
+        if (MacOsIconsSaveButton is null)
+        {
+            return;
+        }
+
+        var typed = MacOsIconsKeyBox.Text?.Trim() ?? string.Empty;
+        var saved = AppSettings.Current.MacOsIconsApiKey?.Trim() ?? string.Empty;
+        MacOsIconsSaveButton.IsEnabled = !string.Equals(typed, saved, StringComparison.Ordinal);
+    }
+
+    private void OnSaveMacOsIconsKey(object sender, RoutedEventArgs e)
+    {
+        var key = MacOsIconsKeyBox.Text?.Trim() ?? string.Empty;
+        AppSettings.Current.MacOsIconsApiKey = key.Length == 0 ? null : key;
+        AppSettings.Current.Save();
+
+        // 让在线查找的下拉框立刻反映“有没有这个源”。
+        IconSearchService.RefreshSources();
+
+        MacOsIconsSaveButton.IsEnabled = false;
+        MacOsIconsStatusText.Text = key.Length == 0
+            ? "未配置（该源不会出现在在线查找里）"
+            : "已保存。在线查找图标的下拉框里现在有「macOSicons」。";
+        ShowStatus(
+            key.Length == 0 ? "已清除 macOSicons API Key。" : "已保存 macOSicons API Key。",
+            InfoBarSeverity.Success);
+    }
+
+    private async void OnTestMacOsIconsKey(object sender, RoutedEventArgs e)
+    {
+        var key = MacOsIconsKeyBox.Text?.Trim() ?? string.Empty;
+        if (key.Length == 0)
+        {
+            ShowStatus("先填上 Key 再测试。", InfoBarSeverity.Warning);
+            return;
+        }
+
+        // 测试用当前输入框里的 Key，不要求先保存。
+        var previous = AppSettings.Current.MacOsIconsApiKey;
+        AppSettings.Current.MacOsIconsApiKey = key;
+        IconSearchService.RefreshSources();
+
+        MacOsIconsTestButton.IsEnabled = false;
+        MacOsIconsStatusText.Text = "正在测试…";
+
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var hits = await IconSearchService.SearchAsync("Safari", IconSearchService.MacOsIconsId, 5, cts.Token);
+            var notice = IconSearchService.LastNotice;
+
+            if (hits.Count > 0)
+            {
+                MacOsIconsStatusText.Text = $"连接成功：测试关键词「Safari」返回 {hits.Count} 个结果（{hits[0].Label} 等）。";
+                ShowStatus("macOSicons API 可用。", InfoBarSeverity.Success);
+            }
+            else
+            {
+                MacOsIconsStatusText.Text = notice ?? "连接成功，但「Safari」没有返回结果。";
+                ShowStatus(notice ?? "没有拿到结果，稍后再试。", InfoBarSeverity.Warning);
+            }
+        }
+        catch (Exception ex)
+        {
+            StartupDiagnostics.Write(ex);
+            MacOsIconsStatusText.Text = "测试失败：" + ex.Message;
+            ShowStatus("测试失败：" + ex.Message, InfoBarSeverity.Error);
+        }
+        finally
+        {
+            // 测试用的临时 Key 不落盘，是否保存由「保存」按钮决定。
+            AppSettings.Current.MacOsIconsApiKey = previous;
+            IconSearchService.RefreshSources();
+            MacOsIconsTestButton.IsEnabled = true;
+        }
     }
 }

@@ -25,7 +25,7 @@
 | --- | --- |
 | 扫描开始菜单 | 当前用户 + 所有用户的 `.lnk`，实测 224 项（隐藏卸载/帮助类条目后显示 204 项） |
 | 替换图标 | 支持 PNG / ICO / SVG / JPG / BMP / GIF / WebP，自动生成 **16/20/24/32/40/48/64/96/128/256** 十种尺寸的 `.ico` |
-| 在线查找图标 | 在编辑框里点「在线查找图标」，四个源都能直接出结果：Dashboard Icons（约 4000 个应用 SVG）、selfh.st（约 7700 个应用 SVG）、App Store 真实应用大图、Iconify（200+ 开源图标集）。可在下拉框切换单个源，点一下就能换 |
+| 在线查找图标 | 在编辑框里点「在线查找图标」，五个源都能直接出结果：Dashboard Icons（约 4000 个应用 SVG）、selfh.st（约 7700 个应用 SVG）、App Store 真实应用大图、macOSicons（25000+，需在设置里填免费 API Key）、Iconify（200+ 开源图标集）。可在下拉框切换单个源，点一下就能换；图标统一裁掉多余留白，列表里大小一致 |
 | 修改名称 | 就地重命名 `.lnk` 文件名，开始菜单立即显示新名字 |
 | 图标包一键替换 | 选一个文件夹或 `.zip`，按 `pack.json` 规则或文件名自动匹配，一次换一整套 |
 | 整理 | 自动找出不同位置重复的快捷方式与卸载残留入口，可逐条删除或一键清理（进回收站，可还原） |
@@ -95,22 +95,26 @@
 
 编辑某一条目时点「在线查找图标」，面板会先用目标 exe 名自动搜一次（例如 `chrome.exe` → `chrome`），没命中就换「发行方」「显示名」再试，并且会提示“已自动改用哪个关键词”：
 
-- **四个图标源，都能在应用里直接出结果**（搜索框右侧下拉框可切换，默认「全部来源」）：
+- **五个图标源，都能在应用里直接出结果**（搜索框右侧下拉框可切换，默认「全部来源」）：
 
-  | 源 | 规模 | 特点 |
-  | --- | --- | --- |
-  | Dashboard Icons | 约 4000 个应用/服务 SVG | 真实应用彩色 logo，国内外的桌面软件基本都有 |
-  | selfh.st 图标库 | 约 7700 个应用 SVG | 应用覆盖更全，含大量国内软件与自托管服务 |
-  | App Store 应用图标 | 真实上架应用 1024px PNG | 就是那个软件的商店大图，macOS 圆角风格 |
-  | Iconify | 200+ 开源图标集 | 品牌单色/多色 logo 兜底（Simple Icons、Logos、Devicon…） |
+  | 源 | 规模 | 特点 | 需要配置 |
+  | --- | --- | --- | --- |
+  | Dashboard Icons | 约 4000 个应用/服务 SVG | 真实应用彩色 logo，国内外的桌面软件基本都有 | — |
+  | selfh.st 图标库 | 约 7700 个应用 SVG | 应用覆盖更全，含大量国内软件与自托管服务 | — |
+  | App Store 应用图标 | 真实上架应用 1024px PNG | 就是那个软件的商店大图，macOS 圆角风格 | — |
+  | macOSicons | 25000+ macOS 应用图标，高质量 PNG | 手绘/重制风格的整套图标，找“好看版”最好用 | 设置里填 API Key |
+  | Iconify | 200+ 开源图标集 | 品牌单色/多色 logo 兜底（Simple Icons、Logos、Devicon…） | — |
 
-- **「全部来源」怎么合并**：各源并行搜索，按名次交错排列（每个源都能进第一屏），每个源最多贡献 18 条；同名条目只留一条，优先 App Store 的真实大图，其次 Dashboard、selfh.st，最后 Iconify。
+- **macOSicons 要填 Key**：设置 → 在线图标 → 「macOSicons API Key」，去 [开发者面板](https://macosicons.com/zh/developers/dashboard) 登录后复制 `x-api-key` 粘上，点「保存」或先「测试连接」。不填这个 Key 时该源不会出现在下拉框里，其余源照常能用。官方免费额度是 50 次/月，所以本应用对同一个关键词的结果落盘缓存 7 天，并且每天最多真正请求 6 次，额度用完后只吃缓存并在面板顶部提示。
+- **「全部来源」怎么合并**：各源并行搜索，按名次交错排列（每个源都能进第一屏），每个源最多贡献 18 条；同名条目只留一条，优先 App Store 的真实大图，其次 macOSicons、Dashboard、selfh.st，最后 Iconify。
 - **取图与缓存**：Iconify 走 `/prefix.json?icons=a,b,c` 批量取；其余源并发 8 张直接取 CDN 文件。取回来的内容按「图标 + 尺寸」缓存在内存，同一批不重复下载。
+- **统一裁剪**：每个图标先按不透明像素的包围盒裁掉四周多余留白，再让内容占画布 92%、四周留一样的边距。原始图标里留白多少不一样，进列表和落到开始菜单后都是同样大小、同样留白（`ImagePipeline.NormalizeContent`，缩略图与最终 ICO 用同一套规则）。
+- **网格对齐**：瓦片定宽、列数按可用宽度取整后整块居中，左右留白相等，图标和文字都在瓦片里居中，不会出现“图标偏左、右边空一大截”。
 - **图标清单**：Dashboard / selfh.st 的几千个文件名只下载一次（落盘 `cache\index\{源}.json`，7 天过期后后台静默刷新）。优先走 GitHub API 的“子目录树”（约 2 个请求、1~2 秒）；匿名额度被限流时自动切到 ungh.cc 的免 token 文件清单，所以不会因为 403 就整源消失。
 - **渐进显示**：命中的条目按顺序先摆上屏（每格显示进度圈），缩略图每 12 张一批补进来，不用等所有图都下完。
 - **去重**：先按名字（`chrome-fill` / `Chrome Fill` 视为同名）去重，再按渲染出的像素哈希去重，一屏不出现“长得一样”的两项；渲染结果是空白的（个别 SVG 用了 Skia 不支持的写法）直接不显示，不留空方块。
 - **单色可换色**：原色 / 白色 / 黑色 / 冰蓝 / 暖橙；单色图标的 `currentColor` 在本地替换，缩略图按当前主题正文色渲染，深色主题下也看得清。
-- **igoutu.cn / macosicons**：这两个站没有可用的开放接口（实测一律 403/404/405），所以做成「在网站中搜索」——在「粘贴链接」面板里有按钮把当前关键词带过去打开站点；看中的图复制图片地址，回到面板粘上就能拉进来替换。
+- **igoutu.cn**：这个站没有可用的开放接口（实测一律 403/404/405），所以做成「在网站中搜索」——在「粘贴链接」面板里有按钮把当前关键词带过去打开站点；看中的图复制图片地址，回到面板粘上就能拉进来替换。
 - 系统代理自动生效（读 `HTTPS_PROXY`，再读 Internet 选项里的注册表设置），公司/校园网走代理也能用。
 
 ## GitHub Actions
@@ -131,11 +135,11 @@ git push origin v1.1.0     # 触发流水线，产出 Release
 
 ```
 %LOCALAPPDATA%\StartIconStudio\
-├── settings.json   # 设置（主题、数据目录、窗口尺寸、上次的图标包…）
+├── settings.json   # 设置（主题、数据目录、窗口尺寸、上次的图标包、macOSicons Key…）
 ├── state.json      # 自定义记录（原名、原图标、当前路径、备份路径）
 ├── icons\          # 生成的 .ico
 ├── backups\        # 原始 .lnk 字节备份
-├── cache\          # 图标解析缓存（可在设置里清空）
+├── cache\          # 图标解析缓存、在线源清单与 macOSicons 结果缓存（可在设置里清空）
 └── error.log       # 诊断日志（含 PERF 启动耗时）
 ```
 
@@ -202,14 +206,14 @@ src\StartIconStudio\
 │   ├── StartMenuScanner.cs    扫描用户/公共 .lnk（不含商店条目）
 │   ├── ShortcutFile.cs        IShellLink 读写
 │   ├── IconExtractor.cs       SHCreateItemFromParsingName + 磁盘缓存
-│   ├── ImagePipeline.cs       主图解码、SVG 光栅化、缩放、PNG/ICO 编码
+│   ├── ImagePipeline.cs       主图解码、SVG 光栅化、统一裁剪、缩放、PNG/ICO 编码
 │   ├── IcoCodec.cs            多尺寸 ICO 读写
 │   ├── CustomizationStore.cs  state.json、备份、图标落盘
 │   ├── CustomizeService.cs    应用到开始菜单 / 还原
 │   ├── CleanupService.cs      重复与卸载入口扫描、回收站删除
 │   ├── IconPackService.cs     图标包解析（文件夹 / .zip / pack.json）与匹配
 │   ├── IconSearchService.cs  在线图标总调度（多源合并、去重、缓存、换色、落盘）
-│   ├── IconSources\          图标源实现：Iconify / GitHub 仓库源 / App Store
+│   ├── IconSources\          图标源实现：Iconify / GitHub 仓库源 / App Store / macOSicons
 │   ├── NetClient.cs           代理感知的 HttpClient
 │   ├── AppPaths.cs            引导目录与可切换数据目录
 │   ├── AppSettings.cs         设置持久化

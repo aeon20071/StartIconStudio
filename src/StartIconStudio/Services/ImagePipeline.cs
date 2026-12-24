@@ -58,7 +58,9 @@ public static class ImagePipeline
                 return null;
             }
 
-            return raw;
+            // 统一裁掉四周多余的透明留白，再按同一比例留边：
+            // 不同来源的图标本来留白多少不一，裁齐之后看起来才差不多大。
+            return NormalizeContent(raw);
         }
         catch (Exception ex)
         {
@@ -66,6 +68,99 @@ public static class ImagePipeline
             error = ex.Message;
             return null;
         }
+    }
+
+    /// <summary>
+    /// 按不透明像素的包围盒裁切，并让内容占据画布的 <paramref name="contentRatio"/>（默认 92%），
+    /// 四周留出相等边距。全透明的图原样返回。
+    /// </summary>
+    public static RasterImage NormalizeContent(
+        RasterImage source,
+        byte alphaThreshold = 10,
+        double contentRatio = 0.92)
+    {
+        if (source.Width <= 0 || source.Height <= 0 || source.Pixels.Length < 4)
+        {
+            return source;
+        }
+
+        var minX = int.MaxValue;
+        var minY = int.MaxValue;
+        var maxX = -1;
+        var maxY = -1;
+
+        for (var y = 0; y < source.Height; y++)
+        {
+            var row = y * source.Width * 4;
+            for (var x = 0; x < source.Width; x++)
+            {
+                if (source.Pixels[row + x * 4 + 3] <= alphaThreshold)
+                {
+                    continue;
+                }
+
+                if (x < minX)
+                {
+                    minX = x;
+                }
+
+                if (x > maxX)
+                {
+                    maxX = x;
+                }
+
+                if (y < minY)
+                {
+                    minY = y;
+                }
+
+                maxY = y;
+            }
+        }
+
+        if (maxX < minX || maxY < minY)
+        {
+            return source;
+        }
+
+        if (contentRatio is <= 0.2 or > 1)
+        {
+            contentRatio = 0.92;
+        }
+
+        var contentWidth = maxX - minX + 1;
+        var contentHeight = maxY - minY + 1;
+        var side = Math.Max(1, (int)Math.Ceiling(Math.Max(contentWidth, contentHeight) / contentRatio));
+
+        var canvas = new RasterImage(side, side);
+
+        // 以内容中心为画布中心，多出来的部分全是透明边距。
+        var offsetX = (minX + maxX + 1) / 2 - side / 2;
+        var offsetY = (minY + maxY + 1) / 2 - side / 2;
+
+        for (var y = 0; y < contentHeight; y++)
+        {
+            var dy = minY + y - offsetY;
+            if (dy < 0 || dy >= side)
+            {
+                continue;
+            }
+
+            var dx = minX - offsetX;
+            if (dx < 0)
+            {
+                continue;
+            }
+
+            Buffer.BlockCopy(
+                source.Pixels,
+                (minY + y) * source.Width * 4 + minX * 4,
+                canvas.Pixels,
+                (dy * side + dx) * 4,
+                contentWidth * 4);
+        }
+
+        return canvas;
     }
 
     private static RasterImage? DecodeRaster(string path)

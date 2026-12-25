@@ -27,6 +27,7 @@
 | 替换图标 | 支持 PNG / ICO / SVG / JPG / BMP / GIF / WebP，自动生成 **16/20/24/32/40/48/64/96/128/256** 十种尺寸的 `.ico` |
 | 在线查找图标 | 在编辑框里点「在线查找图标」，五个源都能直接出结果：Dashboard Icons（约 4000 个应用 SVG）、selfh.st（约 7700 个应用 SVG）、App Store 真实应用大图、macOSicons（25000+，需在设置里填免费 API Key）、Iconify（200+ 开源图标集）。可在下拉框切换单个源，点一下就能换；图标统一裁掉多余留白，列表里大小一致 |
 | 在线图标页 | 「在线图标」一页搞定找图 + 换图：左边搜图标，右边搜应用，各选一个点「替换图标」即可，不用先进编辑器；图标同样自动裁剪、自动去重、渐进加载 |
+| AI 制图 | 设置页可配多个制图服务（OpenAI 官方、硅基流动、任意 OpenAI 兼容接口、Stability AI、本机 Stable Diffusion WebUI），每家独立存地址 / Key / 模型；「AI 制图」页按已配好的服务选模型、选风格（Fluent 2 / Material You / One UI / Liquid Glass / macOS / 霓虹 / 极简），对选中应用或全部应用重画图标并直接落到开始菜单 |
 | 修改名称 | 就地重命名 `.lnk` 文件名，开始菜单立即显示新名字 |
 | 图标包一键替换 | 选一个文件夹或 `.zip`，按 `pack.json` 规则或文件名自动匹配，一次换一整套 |
 | 整理 | 自动找出不同位置重复的快捷方式与卸载残留入口，可逐条删除或一键清理（进回收站，可还原） |
@@ -121,6 +122,24 @@
 - **单色可换色**：原色 / 白色 / 黑色 / 冰蓝 / 暖橙；单色图标的 `currentColor` 在本地替换，缩略图按当前主题正文色渲染，深色主题下也看得清。
 - **igoutu.cn**：这个站没有可用的开放接口（实测一律 403/404/405），所以做成「在网站中搜索」——在「粘贴链接」面板里有按钮把当前关键词带过去打开站点；看中的图复制图片地址，回到面板粘上就能拉进来替换。
 - 系统代理自动生效（读 `HTTPS_PROXY`，再读 Internet 选项里的注册表设置），公司/校园网走代理也能用。
+
+## AI 制图
+
+「AI 制图」是可选功能：不配任何服务也能正常用其它页面，配好了就多一条“从零画一套风格统一图标”的路子。
+
+1. **配置服务**：设置 → AI 制图 → 选服务商，填接口地址 / API Key / 模型，点「保存」。每家的配置分开存，切换服务商不会互相覆盖；「测试连接」只探一次可用性接口，不消耗生成额度（Stable Diffusion WebUI 走 `/sdapi/v1/options`，Stability 走 `/v1/user/account`，其余走 `/models`）。
+
+   | 服务商 | 协议 | 说明 |
+   | --- | --- | --- |
+   | OpenAI 官方 | OpenAI 兼容 | `gpt-image-1` / `dall-e-3` |
+   | 硅基流动 SiliconFlow | OpenAI 兼容 | `Kwai-Kolors/Kolors`、`Qwen/Qwen-Image`、`stabilityai/stable-diffusion-3-5-large` |
+   | 自定义兼容接口 | OpenAI 兼容 | 任何给出 `{base}/images/generations` 的服务（中转站、自建网关） |
+   | Stability AI | Stability 原生 | `core` / `sd3`，走 `v2beta/stable-image/generate` |
+   | 本机 Stable Diffusion | WebUI API | 默认 `http://127.0.0.1:7860`，不需要 Key，需要 WebUI 带 `--api` 启动 |
+
+2. **挑风格**：Fluent 2、Material You、One UI、Liquid Glass、macOS、霓虹、极简，每种都有自己的配色和提示词，提示词里固定要求“单个主体、居中、四周留 10% 边距、32 px 下仍可辨识、不要文字”。
+3. **挑应用**：左边列表支持多选和搜索，「全选 / 清空」一次点完；右边是这一轮的结果，瓦片底色用该风格的代表色渐变，所以这一页的图标是彩色的，跟别的页面区分开。
+4. **生成并落地**：点「生成选中」或「生成全部」。每张图画完先按内容包围盒裁剪、统一留白，再走和手动替换完全相同的 ICO 生成与备份流程，直接写进开始菜单；不满意可以到「备份与还原」撤回。批量生成前会弹窗确认可能产生的费用，过程中可随时「停止」。
 
 ## GitHub Actions
 
@@ -221,6 +240,7 @@ src\StartIconStudio\
 │   ├── IconPackService.cs     图标包解析（文件夹 / .zip / pack.json）与匹配
 │   ├── IconSearchService.cs  在线图标总调度（多源合并、去重、缓存、换色、落盘）
 │   ├── IconSources\          图标源实现：Iconify / GitHub 仓库源 / App Store / macOSicons
+│   ├── Ai\                   AI 制图：服务商与协议、风格预设、取图客户端、绘制并应用
 │   ├── NetClient.cs           代理感知的 HttpClient
 │   ├── AppPaths.cs            引导目录与可切换数据目录
 │   ├── AppSettings.cs         设置持久化
@@ -228,7 +248,7 @@ src\StartIconStudio\
 │   ├── AppEvents.cs           跨页面“内容变了”通知
 │   ├── CommandLine.cs         --list / --apply / --revert / --pack
 │   └── ShellInterop.cs        窗口句柄、文件/文件夹选择器、提权、回收站、Shell 刷新
-├── Views\                     AppsPage / OnlinePage / CleanupPage / IconPackPage / IconStudioPage / BackupsPage / SettingsPage
+├── Views\                     AppsPage / OnlinePage / AiPage / CleanupPage / IconPackPage / IconStudioPage / BackupsPage / SettingsPage
 └── Dialogs\
     ├── AppEditorDialog         编辑对话框（含在线查找图标面板）
     └── OnlineIconPicker        在线图标结果网格、换色、粘贴链接
@@ -245,4 +265,5 @@ tools\
 - 开始菜单里真实存在的同名 `.lnk`（例如同一程序在用户目录和它的子文件夹下各一份）会如实列出，第二行说明里附上所在文件夹以便区分。
 - 修改图标后如果开始菜单仍显示旧图，可在设置页「刷新开始菜单显示」广播一次 Shell 通知。
 - 图标包一键替换按“全部命中项”执行，暂不支持只应用选中行。
+- AI 制图需要自备可用的制图服务（在线 Key 或本机 Stable Diffusion WebUI）；生成质量取决于所选模型与提示词，出图不理想时换模型或换风格重画即可，原始条目随时可从「备份与还原」撤回。
 - 仅支持 x64 Windows；ARM64 需要在 csproj 改 `RuntimeIdentifier`。

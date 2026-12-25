@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using StartIconStudio.Helpers;
 using StartIconStudio.Services;
+using StartIconStudio.Services.Ai;
 using StartIconStudio.Services.IconSources;
 
 namespace StartIconStudio.Views;
@@ -47,6 +48,9 @@ public sealed partial class SettingsPage : Page
 
         MacOsIconsToggle.IsOn = AppSettings.Current.MacOsIconsEnabled;
         RefreshMacOsIconsUsage();
+
+        BuildAiProviderItems();
+        LoadAiProfile(AppSettings.Current.AiProvider);
 
         // 从别的页面回来时可能停在半截，统一从顶部开始看。
         DispatcherQueue?.TryEnqueue(() =>
@@ -406,5 +410,163 @@ public sealed partial class SettingsPage : Page
                 ? "在线查找里已启用 macOSicons。"
                 : "已停用 macOSicons，在线查找不会再用它（也不消耗额度）。",
             InfoBarSeverity.Success);
+    }
+
+    // ===== AI 制图 =====
+
+    private void BuildAiProviderItems()
+    {
+        AiProviderBox.Items.Clear();
+        foreach (var provider in AiProviders.All)
+        {
+            var item = new ComboBoxItem { Content = provider.Label, Tag = provider.Id };
+            ToolTipService.SetToolTip(item, provider.Hint);
+            AiProviderBox.Items.Add(item);
+        }
+
+        var current = AppSettings.Current.AiProvider;
+        AiProviderBox.SelectedIndex = Math.Max(0, Array.FindIndex(AiProviders.All, p =>
+            string.Equals(p.Id, current, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>把某个服务商存下来的地址 / Key / 模型摊到输入框里。</summary>
+    private void LoadAiProfile(string providerId)
+    {
+        var provider = AiProviders.ById(providerId);
+        var saved = AiProviders.Saved(provider.Id);
+
+        _hydrating = true;
+        AiBaseUrlBox.Text = string.IsNullOrWhiteSpace(saved.BaseUrl) ? provider.DefaultBaseUrl : saved.BaseUrl;
+        AiKeyBox.Password = saved.ApiKey ?? string.Empty;
+
+        AiModelBox.Items.Clear();
+        foreach (var model in provider.Models)
+        {
+            AiModelBox.Items.Add(model);
+        }
+
+        AiModelBox.Text = string.IsNullOrWhiteSpace(saved.Model) ? provider.DefaultModel : saved.Model;
+        _hydrating = false;
+
+        AiSaveButton.IsEnabled = false;
+        UpdateAiStatus(provider, saved);
+    }
+
+    private void UpdateAiStatus(AiProviderInfo provider, AiSavedProfile saved)
+    {
+        var profile = AiProviders.Resolve(provider.Id);
+        var savedKey = string.IsNullOrWhiteSpace(saved.ApiKey) ? 0 : saved.ApiKey.Trim().Length;
+
+        AiStatusText.Text = profile.IsConfigured
+            ? $"已配置：{provider.Label} · {profile.Model} · {profile.BaseUrl}"
+              + (provider.NeedsKey ? $"（Key 末四位 {profile.ApiKey[^Math.Min(4, savedKey)..]}）" : "（本地服务，不需要 Key）")
+            : provider.NeedsKey
+                ? "还没配好：填上接口地址与 API Key 后点「保存」，就能在「AI 制图」页生成图标。"
+                : "还没配好：确认本地服务地址（默认 http://127.0.0.1:7860）后点「保存」。";
+    }
+
+    private void OnAiProviderChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (AiProviderBox.SelectedItem is not ComboBoxItem item || item.Tag is not string id)
+        {
+            return;
+        }
+
+        if (_hydrating)
+        {
+            return;
+        }
+
+        AppSettings.Current.AiProvider = id;
+        AppSettings.Current.Save();
+        LoadAiProfile(id);
+    }
+
+    private void OnAiFieldChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_hydrating)
+        {
+            AiSaveButton.IsEnabled = true;
+        }
+    }
+
+    private void OnAiModelSelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_hydrating)
+        {
+            AiSaveButton.IsEnabled = true;
+        }
+    }
+
+    private void ReadAiFields(out string baseUrl, out string apiKey, out string model)
+    {
+        baseUrl = AiBaseUrlBox.Text?.Trim() ?? string.Empty;
+        apiKey = AiKeyBox.Password?.Trim() ?? string.Empty;
+        model = AiModelBox.Text?.Trim() ?? string.Empty;
+    }
+
+    private void OnSaveAiProfile(object sender, RoutedEventArgs e)
+    {
+        var providerId = AppSettings.Current.AiProvider;
+        ReadAiFields(out var baseUrl, out var apiKey, out var model);
+
+        if (baseUrl.Length == 0)
+        {
+            ShowStatus("接口地址不能为空。", InfoBarSeverity.Warning);
+            return;
+        }
+
+        var saved = new AiSavedProfile { BaseUrl = baseUrl, ApiKey = apiKey, Model = model };
+        AiProviders.Store(providerId, saved);
+        AppSettings.Current.Save();
+
+        AiSaveButton.IsEnabled = false;
+        UpdateAiStatus(AiProviders.ById(providerId), saved);
+        ShowStatus($"已保存「{AiProviders.ById(providerId).Label}」的制图配置。", InfoBarSeverity.Success);
+    }
+
+    private async void OnTestAiProfile(object sender, RoutedEventArgs e)
+    {
+        ReadAiFields(out var baseUrl, out var apiKey, out var model);
+        if (baseUrl.Length == 0)
+        {
+            ShowStatus("先填接口地址再测试。", InfoBarSeverity.Warning);
+            return;
+        }
+
+        // 用输入框里的值临时组一个 profile：不保存也能测。
+        var provider = AiProviders.ById(AppSettings.Current.AiProvider);
+        var profile = new AiProfile(
+            provider,
+            baseUrl.TrimEnd('/'),
+            string.IsNullOrWhiteSpace(apiKey) ? string.Empty : apiKey,
+            string.IsNullOrWhiteSpace(model) ? provider.DefaultModel : model);
+
+        if (!profile.HasKey)
+        {
+            ShowStatus("这家服务需要 API Key，先把 Key 填上。", InfoBarSeverity.Warning);
+            return;
+        }
+
+        AiTestButton.IsEnabled = false;
+        AiStatusText.Text = "正在测试连接…";
+
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+            var message = await AiImageClient.TestAsync(profile, cts.Token);
+            AiStatusText.Text = "连接正常：" + message + " 生成前别忘了点「保存」。";
+            ShowStatus("连接正常。", InfoBarSeverity.Success);
+        }
+        catch (Exception ex)
+        {
+            StartupDiagnostics.Write(ex);
+            AiStatusText.Text = "测试失败：" + ex.Message;
+            ShowStatus("测试失败：" + ex.Message, InfoBarSeverity.Error);
+        }
+        finally
+        {
+            AiTestButton.IsEnabled = true;
+        }
     }
 }

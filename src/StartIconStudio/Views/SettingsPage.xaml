@@ -297,6 +297,96 @@
                     </StackPanel>
                 </Border>
 
+                <TextBlock
+                    Margin="0,20,0,8"
+                    Style="{StaticResource StudioSectionTitle}"
+                    Text="AI 制图" />
+
+                <Border Style="{StaticResource StudioSettingsCard}">
+                    <StackPanel Spacing="10">
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="2">
+                                <TextBlock Style="{StaticResource StudioCardTitle}" Text="制图服务" />
+                                <TextBlock
+                                    Style="{StaticResource StudioMetaText}"
+                                    Text="选在线服务或本机跑的 Stable Diffusion WebUI。每家服务的地址 / Key / 模型各存一份，切换时不用重填。"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox
+                                x:Name="AiProviderBox"
+                                Grid.Column="1"
+                                MinWidth="196"
+                                VerticalAlignment="Center"
+                                SelectionChanged="OnAiProviderChanged" />
+                        </Grid>
+
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="4">
+                                <TextBlock Style="{StaticResource StudioMetaText}" Text="接口地址 Base URL" />
+                                <TextBox
+                                    x:Name="AiBaseUrlBox"
+                                    PlaceholderText="https://api.openai.com/v1"
+                                    FontFamily="Cascadia Mono, Consolas"
+                                    TextChanged="OnAiFieldChanged" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="4">
+                                <TextBlock Style="{StaticResource StudioMetaText}" Text="模型" />
+                                <ComboBox
+                                    x:Name="AiModelBox"
+                                    HorizontalAlignment="Stretch"
+                                    IsEditable="True"
+                                    PlaceholderText="gpt-image-1"
+                                    SelectionChanged="OnAiModelSelected" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <PasswordBox
+                                x:Name="AiKeyBox"
+                                PasswordRevealMode="Peek"
+                                PlaceholderText="API Key（本地 WebUI 可以留空）"
+                                PasswordChanged="OnAiFieldChanged" />
+                            <Button
+                                x:Name="AiSaveButton"
+                                Grid.Column="1"
+                                Click="OnSaveAiProfile"
+                                Content="保存" />
+                            <Button
+                                x:Name="AiTestButton"
+                                Grid.Column="2"
+                                Click="OnTestAiProfile"
+                                ToolTipService.ToolTip="只做一次轻量请求验证地址与 Key，不会真的画图">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="测试连接" />
+                                    <TextBlock
+                                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                        Style="{StaticResource StudioMetaText}"
+                                        Text="不消耗额度" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+
+                        <TextBlock
+                            x:Name="AiStatusText"
+                            Style="{StaticResource StudioMetaText}"
+                            Text="未配置：到「AI 制图」页会提示先来这里填地址与 Key。"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
                 <Border Margin="0,12,0,0" Style="{StaticResource StudioSettingsCard}">
                     <StackPanel Spacing="4">
                         <TextBlock Style="{StaticResource StudioCardTitle}" Text="开始菜单图标工作室" />

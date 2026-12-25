@@ -21,6 +21,16 @@ public static class NetClient
 
     private static HttpClient Create()
     {
+        var client = CreateClient(TimeSpan.FromSeconds(25));
+        return client;
+    }
+
+    /// <summary>
+    /// 另建一个超时更长的客户端。制图接口（尤其本地 SD）一张图要几十秒，
+    /// 用默认 25 秒的实例会直接超时。
+    /// </summary>
+    public static HttpClient CreateClient(TimeSpan timeout)
+    {
         var handler = new SocketsHttpHandler
         {
             AutomaticDecompression = DecompressionMethods.All,
@@ -35,8 +45,8 @@ public static class NetClient
             handler.UseProxy = true;
         }
 
-        var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(25) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("StartIconStudio/1.1");
+        var client = new HttpClient(handler) { Timeout = timeout };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("StartIconStudio/1.2");
         client.DefaultRequestHeaders.Accept.ParseAdd("*/*");
         return client;
     }

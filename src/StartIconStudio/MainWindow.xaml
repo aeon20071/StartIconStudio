@@ -65,6 +65,15 @@
                         <FontIcon Glyph="&#xE774;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem Content="AI 制图" Tag="ai">
+                    <NavigationViewItem.Icon>
+                        <PathIcon
+                            Width="18"
+                            Height="18"
+                            Data="M9,0.6 L11.2,6.8 L17.4,9 L11.2,11.2 L9,17.4 L6.8,11.2 L0.6,9 L6.8,6.8 Z"
+                            Foreground="{StaticResource StudioAiSparkBrush}" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem Content="整理" Tag="cleanup">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE74D;" />

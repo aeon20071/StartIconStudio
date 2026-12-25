@@ -36,9 +36,18 @@ public sealed class AppSettings
     /// <summary>是否把 macOSicons 放进在线查找的来源列表（关掉后省额度，其它源照常）。</summary>
     public bool MacOsIconsEnabled { get; set; } = true;
 
+    /// <summary>当前使用的 AI 制图服务商 id（见 <see cref="Ai.AiProviders"/>）。</summary>
+    public string AiProvider { get; set; } = Ai.AiProviders.OpenAi;
+
+    /// <summary>每个服务商各自的地址 / Key / 模型，切换服务商时不用重填。</summary>
+    public Dictionary<string, Ai.AiSavedProfile>? AiProfiles { get; set; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>上次用的风格预设 id。</summary>
+    public string AiStyle { get; set; } = Ai.IconStyles.Fluent2;
+
     /// <summary>上次窗口宽度（物理像素），0 表示用默认尺寸。</summary>
     public int WindowWidth { get; set; }
-
     public int WindowHeight { get; set; }
 
     public bool WindowMaximized { get; set; }

@@ -162,6 +162,7 @@ public sealed partial class MainWindow : Window
                 "cleanup" => typeof(CleanupPage),
                 "pack" => typeof(IconPackPage),
                 "online" => typeof(OnlinePage),
+                "ai" => typeof(AiPage),
                 _ => typeof(AppsPage),
             };
         }
@@ -172,8 +173,24 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    public void ApplyTheme()
+    /// <summary>给页面内部用的跳转（例如「AI 制图」没配服务时直接跳去设置）。</summary>
+    public void NavigateTo(string tag)
     {
+        if (string.Equals(tag, "settings", StringComparison.OrdinalIgnoreCase))
+        {
+            Nav.SelectedItem = Nav.SettingsItem;
+            return;
+        }
+
+        var item = Nav.MenuItems.OfType<NavigationViewItem>()
+            .FirstOrDefault(i => string.Equals(i.Tag as string, tag, StringComparison.OrdinalIgnoreCase));
+        if (item is not null)
+        {
+            Nav.SelectedItem = item;
+        }
+    }
+
+    public void ApplyTheme()    {
         var theme = AppSettings.Current.Theme switch
         {
             1 => ElementTheme.Light,

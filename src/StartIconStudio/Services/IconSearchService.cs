@@ -20,14 +20,30 @@ public static class IconSearchService
 
     private static readonly MacOsIconsSource MacOsIcons = new();
 
+    private static readonly IconSource VectorLogoZone = new VectorLogoZoneSource();
+
+    private static readonly IconSource Svgl = new SvglSource();
+
+    /// <summary>SVG Logos（gilbarbara/logos）：2000+ 品牌，但同目录混着横版 wordmark，只取 *-icon.svg。</summary>
+    private static readonly IconSource SvgLogos = new RepoIconSource(
+        "svglogos",
+        "SVG Logos",
+        "500+ 品牌方形图标 · 全矢量 · 全球大厂齐全",
+        "gilbarbara/logos",
+        "main",
+        "logos",
+        nameFilter: file => file.EndsWith("-icon", StringComparison.OrdinalIgnoreCase),
+        displayName: file => RepoIconSource.Prettify(file[..^"-icon".Length]));
+
+    private static readonly IconSource LobeHub = new LobeHubIconSource();
+
     private static readonly IconSource Dashboard = new RepoIconSource(
         "dashboard",
         "Dashboard Icons",
         "4000+ 应用与服务图标 · SVG",
         "homarr-labs/dashboard-icons",
         "main",
-        "svg",
-        "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons@main/svg");
+        "svg");
 
     private static readonly IconSource SelfHosted = new RepoIconSource(
         "selfhst",
@@ -35,8 +51,7 @@ public static class IconSearchService
         "7700+ 应用图标 · SVG",
         "selfhst/icons",
         "main",
-        "svg",
-        "https://cdn.jsdelivr.net/gh/selfhst/icons@main/svg");
+        "svg");
 
     private static readonly IconSource AppStore = new AppStoreIconSource();
 
@@ -51,18 +66,24 @@ public static class IconSearchService
     public static void RefreshSources() => _sources = null;
 
     /// <summary>
-    /// 顺序有讲究：真实应用 logo 排在前面，Iconify 那种一套里十几个单色变体的放最后，
-    /// “全部来源”下第一屏才像应用图标。
+    /// 顺序有讲究：真实应用大图 → 高质量方形品牌图标 → 通用应用图标库 → 单色矢量兜底。
+    /// 「全部来源」按这个顺序交错合并，第一屏看到的基本都是能直接用的应用图标。
     /// </summary>
     private static IconSource[] BuildSources()
     {
-        var list = new List<IconSource> { Dashboard, SelfHosted, AppStore };
+        var list = new List<IconSource> { AppStore };
 
         if (MacOsIconsSource.IsEnabled)
         {
             list.Add(MacOsIcons);
         }
 
+        list.Add(VectorLogoZone);
+        list.Add(Svgl);
+        list.Add(SvgLogos);
+        list.Add(LobeHub);
+        list.Add(Dashboard);
+        list.Add(SelfHosted);
         list.Add(Iconify);
 
         return list.ToArray();
@@ -145,21 +166,47 @@ public static class IconSearchService
 
         LastNotice = null;
 
+        // 一个查询可能有几种写法（中文名 + 英文别名）：每种都去搜，
+        // 再按源合并 —— 这样「微信」「剪映」这类中文名也能搜到英文图标库里的东西。
+        var variants = IconQueryAliases.Expand(query);
+        if (variants.Count == 0)
+        {
+            return new List<OnlineIcon>();
+        }
+
         var tasks = selected.Select(async source =>
         {
-            try
+            var combined = new List<OnlineIcon>();
+
+            foreach (var variant in variants)
             {
-                return await source.SearchAsync(query, token);
+                if (token.IsCancellationRequested)
+                {
+                    break;
+                }
+
+                try
+                {
+                    var found = await source.SearchAsync(variant, token);
+                    foreach (var icon in found)
+                    {
+                        if (!combined.Any(c => string.Equals(c.FullName, icon.FullName, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            combined.Add(icon);
+                        }
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    StartupDiagnostics.Write(ex);
+                }
             }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                StartupDiagnostics.Write(ex);
-                return new List<OnlineIcon>();
-            }
+
+            return combined;
         }).ToArray();
 
         var sets = await Task.WhenAll(tasks);
@@ -175,11 +222,25 @@ public static class IconSearchService
             return sets[0].Take(limit).ToList();
         }
 
-        // 每个源最多贡献 18 条：不然 Iconify 一个源就能把 60 条占满。
-        var perSource = sets.Select(s => s.Take(18).ToList()).ToArray();
+        // 每个源最多贡献这么多条：源多了以后不让某一个把整屏占满。
+        // Iconify 是单色矢量，只在别处凑不满一屏时才补位，所以给的额度最小。
+        var perSource = new List<List<OnlineIcon>>();
+        var fallback = new List<OnlineIcon>();
+        for (var i = 0; i < sets.Length; i++)
+        {
+            var capped = sets[i].Take(CapFor(selected[i].Id)).ToList();
+            if (string.Equals(selected[i].Id, Iconify.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                fallback = capped;
+            }
+            else
+            {
+                perSource.Add(capped);
+            }
+        }
 
         var merged = new List<OnlineIcon>(limit);
-        var maxCount = perSource.Max(s => s.Count);
+        var maxCount = perSource.Count == 0 ? 0 : perSource.Max(s => s.Count);
         for (var index = 0; index < maxCount && merged.Count < limit; index++)
         {
             foreach (var set in perSource)
@@ -195,8 +256,22 @@ public static class IconSearchService
             }
         }
 
-        // 同名条目只保留一条（Dashboard / selfh.st / App Store 里是同一个软件）。
-        // 取舍顺序：App Store 的真实应用大图 > Dashboard > selfh.st > Iconify。
+        // 高质量源已经能填满一屏时，不再掺单色线稿。
+        if (merged.Count < 8 && fallback.Count > 0)
+        {
+            foreach (var icon in fallback)
+            {
+                merged.Add(icon);
+                if (merged.Count >= limit)
+                {
+                    break;
+                }
+            }
+        }
+
+        // 同名条目只保留一条（同一个软件在几个库里都叫同一个名字）。
+        // 取舍顺序：App Store 的真实应用大图 > macOSicons > VectorLogoZone > SVG Logos
+        // > LobeHub > Dashboard > selfh.st > Iconify。
         var winners = new Dictionary<string, OnlineIcon>(StringComparer.Ordinal);
         foreach (var icon in merged)
         {
@@ -213,13 +288,31 @@ public static class IconSearchService
             .ToList();
     }
 
+    private static int CapFor(string sourceId) => sourceId switch
+    {
+        "appstore" => 16,
+        "macosicons" => 16,
+        "vlz" => 16,
+        "svgl" => 12,
+        "svglogos" => 12,
+        "lobehub" => 12,
+        "dashboard" => 14,
+        "selfhst" => 14,
+        "iconify" => 8,
+        _ => 14,
+    };
+
     private static int SourcePriority(OnlineIcon icon) => icon.SourceId switch
     {
         "appstore" => 0,
         "macosicons" => 1,
-        "dashboard" => 2,
-        "selfhst" => 3,
-        _ => 4,
+        "vlz" => 2,
+        "svgl" => 3,
+        "svglogos" => 4,
+        "lobehub" => 5,
+        "dashboard" => 6,
+        "selfhst" => 7,
+        _ => 9,
     };
 
     /// <summary>chrome-fill / Chrome Fill / Chrome_Fill 视为同一个名字。</summary>

@@ -4,13 +4,16 @@ using StartIconStudio.Models;
 namespace StartIconStudio.Services.IconSources;
 
 /// <summary>
-/// 以 GitHub 仓库为数据源的应用图标集（Dashboard Icons、selfh.st 这类）。
-/// 文件清单用 GitHub 的 tree 接口取一次（几千到上万条），落盘缓存 7 天；
-/// 命中之后按名字从 jsDelivr CDN 直接取 SVG —— 不在页面上翻，也不逐张请求搜索接口。
+/// 以 GitHub 仓库为数据源的应用图标集（Dashboard Icons、selfh.st、SVG Logos 这类）。
+/// 文件清单取一次（几千到上万条），落盘缓存 7 天；命中之后从 jsDelivr 镜像直接取 SVG。
+///
+/// 可选两个小钩子：
+/// <paramref name="nameFilter"/> 只保留符合命名规则的文件（例如 SVG Logos 只取 *-icon.svg 的方形图标，
+/// 同目录里还有大量横版 wordmark）；<paramref name="displayName"/> 把文件名转成人看的名字。
 /// </summary>
 public sealed class RepoIconSource : IconSource
 {
-    private sealed record Entry(string Raw, string Normalized, string[] Words);
+    private sealed record Entry(string File, string Title, string Key, string[] Words);
 
     private readonly string _id;
     private readonly string _label;
@@ -18,7 +21,8 @@ public sealed class RepoIconSource : IconSource
     private readonly string _repo;
     private readonly string _branch;
     private readonly string _folder;
-    private readonly string _cdnPrefix;
+    private readonly Func<string, bool>? _nameFilter;
+    private readonly Func<string, string>? _displayName;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private List<Entry>? _entries;
@@ -30,15 +34,17 @@ public sealed class RepoIconSource : IconSource
         string repo,
         string branch,
         string folder,
-        string cdnPrefix)
+        Func<string, bool>? nameFilter = null,
+        Func<string, string>? displayName = null)
     {
         _id = id;
         _label = label;
         _hint = hint;
         _repo = repo;
         _branch = branch;
-        _folder = folder;
-        _cdnPrefix = cdnPrefix.TrimEnd('/');
+        _folder = folder.Trim('/');
+        _nameFilter = nameFilter;
+        _displayName = displayName;
     }
 
     public override string Id => _id;
@@ -64,11 +70,11 @@ public sealed class RepoIconSource : IconSource
         foreach (var entry in entries)
         {
             int score;
-            if (entry.Normalized == q)
+            if (entry.Key == q)
             {
                 score = 0;
             }
-            else if (entry.Normalized.StartsWith(q, StringComparison.Ordinal))
+            else if (entry.Key.StartsWith(q, StringComparison.Ordinal))
             {
                 score = 1;
             }
@@ -77,14 +83,22 @@ public sealed class RepoIconSource : IconSource
             {
                 score = 2;
             }
-            else if (entry.Normalized.Contains(q, StringComparison.Ordinal))
+            else if (tokens.Length > 1 &&
+                     tokens.All(t => entry.Words.Any(w => w.Contains(t, StringComparison.Ordinal))))
             {
                 score = 3;
             }
             else if (tokens.Length == 1 &&
-                     entry.Normalized.Contains(tokens[0], StringComparison.Ordinal))
+                     entry.Words.Any(w => string.Equals(w, tokens[0], StringComparison.Ordinal)))
             {
-                score = tokens[0].Length >= 3 ? 4 : 99;
+                score = 3;
+            }
+            else if (tokens.Length == 1 &&
+                     tokens[0].Length >= 3 &&
+                     entry.Words.Any(w => w.StartsWith(tokens[0], StringComparison.Ordinal)))
+            {
+                // 「monochrome」里也含「chrome」，所以只允许按单词前缀命中，不按任意子串命中。
+                score = 4;
             }
             else
             {
@@ -99,8 +113,8 @@ public sealed class RepoIconSource : IconSource
 
         return scored
             .OrderBy(s => s.Score)
-            .ThenBy(s => s.Entry.Normalized.Length)
-            .ThenBy(s => s.Entry.Normalized, StringComparer.Ordinal)
+            .ThenBy(s => s.Entry.Key.Length)
+            .ThenBy(s => s.Entry.Key, StringComparer.Ordinal)
             .Take(30)
             .Select(s => new OnlineIcon
             {
@@ -108,69 +122,28 @@ public sealed class RepoIconSource : IconSource
                 SourceLabel = _label,
                 // 仓库源用一个固定前缀，Name 就是文件名，取图只用 DownloadUrl。
                 Prefix = _id,
-                Name = s.Entry.Raw,
-                Title = Prettify(s.Entry.Raw),
+                Name = s.Entry.File,
+                Title = s.Entry.Title,
                 Collection = _repo,
                 License = "开源（仓库自带许可证）",
                 IsColor = true,
                 Format = "svg",
-                DownloadUrl = $"{_cdnPrefix}/{s.Entry.Raw}.svg",
+                DownloadUrl = PathOf(s.Entry.File),
             })
             .ToList();
     }
 
     public override async Task<byte[]> FetchAsync(OnlineIcon icon, int size, CancellationToken token)
     {
-        var name = icon.Name;
-        var cdn = string.IsNullOrEmpty(icon.DownloadUrl)
-            ? $"{_cdnPrefix}/{name}.svg"
-            : icon.DownloadUrl;
+        var path = string.IsNullOrWhiteSpace(icon.DownloadUrl)
+            ? PathOf(icon.Name)
+            : icon.DownloadUrl!;
 
-        // jsDelivr 对个别文件会返回 403/404（CDN 上没有、仓库里却有），
-        // 所以再挂一条 raw.githubusercontent 的兜底，别让某张图直接消失。
-        var fallbacks = new[]
-        {
-            cdn,
-            $"https://raw.githubusercontent.com/{_repo}/{_branch}/{_folder.Trim('/')}/{name}.svg",
-        };
-
-        Exception? last = null;
-        foreach (var url in fallbacks.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            try
-            {
-                var bytes = await NetClient.Instance.GetByteArrayAsync(url, token).ConfigureAwait(false);
-                if (bytes.Length == 0 || LooksLikeHtml(bytes))
-                {
-                    throw new InvalidOperationException("这个图标取回来不是 SVG。");
-                }
-
-                return bytes;
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                last = ex;
-            }
-        }
-
-        throw last ?? new InvalidOperationException("这个图标取不到。");
+        return await GhCdn.GetFirstAsync(GhCdn.GhUrls(_repo, _branch, path), token)
+            .ConfigureAwait(false);
     }
 
-    private static bool LooksLikeHtml(byte[] bytes)
-    {
-        if (bytes.Length < 16 || bytes[0] != (byte)'<')
-        {
-            return false;
-        }
-
-        var head = System.Text.Encoding.UTF8.GetString(bytes, 0, Math.Min(bytes.Length, 200));
-        return head.Contains("<!DOCTYPE html", StringComparison.OrdinalIgnoreCase) ||
-               head.Contains("<html", StringComparison.OrdinalIgnoreCase);
-    }
+    private string PathOf(string file) => $"{_folder}/{file}.svg";
 
     private async Task<List<Entry>> GetIndexAsync(CancellationToken token)
     {
@@ -187,23 +160,18 @@ public sealed class RepoIconSource : IconSource
                 return _entries;
             }
 
-            var cached = await TryReadCacheAsync(token);
-            if (cached is not null)
+            var cached = await IconIndexCache.TryReadAsync(_id, token);
+            if (cached is null)
             {
-                _entries = cached;
-                return _entries;
+                cached = await DownloadNamesAsync(token);
+                await IconIndexCache.WriteAsync(_id, _repo, cached, token);
+            }
+            else if (IconIndexCache.IsStale(_id))
+            {
+                _ = RefreshInBackgroundAsync();
             }
 
-            var names = await DownloadNamesAsync(token);
-            _entries = names
-                .Select(raw =>
-                    {
-                        var normalized = Normalize(raw);
-                        return new Entry(raw, normalized, normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries));
-                    })
-                .ToList();
-
-            await WriteCacheAsync(names, token);
+            _entries = BuildEntries(cached);
             return _entries;
         }
         finally
@@ -212,41 +180,27 @@ public sealed class RepoIconSource : IconSource
         }
     }
 
-    private string CachePath => Path.Combine(
-        AppPaths.CacheDirectory,
-        "index",
-        _id + ".json");
-
-    private async Task<List<Entry>?> TryReadCacheAsync(CancellationToken token)
+    private List<Entry> BuildEntries(List<string> files)
     {
-        try
+        var list = new List<Entry>(files.Count);
+        foreach (var file in files)
         {
-            var path = CachePath;
-            if (!File.Exists(path))
+            if (_nameFilter is not null && !_nameFilter(file))
             {
-                return null;
+                continue;
             }
 
-            var entries = await ReadCacheFileAsync(path, token);
-            if (entries is null)
+            var title = _displayName is not null ? _displayName(file) : Prettify(file);
+            if (string.IsNullOrWhiteSpace(title))
             {
-                return null;
+                continue;
             }
 
-            // 7 天过期：过期的清单照样先用（总比搜不出东西强），同时后台悄悄换成新的。
-            var age = DateTimeOffset.UtcNow - File.GetLastWriteTimeUtc(path);
-            if (age > TimeSpan.FromDays(7))
-            {
-                _ = RefreshInBackgroundAsync();
-            }
-
-            return entries;
+            var key = Normalize(title);
+            list.Add(new Entry(file, title, key, key.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
         }
-        catch (Exception ex)
-        {
-            StartupDiagnostics.Write(ex);
-            return null;
-        }
+
+        return list;
     }
 
     private async Task RefreshInBackgroundAsync()
@@ -254,61 +208,7 @@ public sealed class RepoIconSource : IconSource
         try
         {
             var names = await DownloadNamesAsync(CancellationToken.None);
-            await WriteCacheAsync(names, CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            StartupDiagnostics.Write(ex);
-        }
-    }
-
-    private static async Task<List<Entry>?> ReadCacheFileAsync(string path, CancellationToken token)
-    {
-        await using var stream = File.OpenRead(path);
-        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: token);
-        if (!document.RootElement.TryGetProperty("names", out var names) ||
-            names.ValueKind != JsonValueKind.Array)
-        {
-            return null;
-        }
-
-        var list = new List<Entry>(names.GetArrayLength());
-        foreach (var item in names.EnumerateArray())
-        {
-            var raw = item.GetString();
-            if (string.IsNullOrWhiteSpace(raw))
-            {
-                continue;
-            }
-
-            var normalized = Normalize(raw);
-            list.Add(new Entry(raw, normalized, normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
-        }
-
-        return list.Count == 0 ? null : list;
-    }
-
-    private async Task WriteCacheAsync(List<string> names, CancellationToken token)
-    {
-        try
-        {
-            var path = CachePath;
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-
-            await using var stream = File.Create(path);
-            using var writer = new Utf8JsonWriter(stream);
-            writer.WriteStartObject();
-            writer.WriteString("repo", _repo);
-            writer.WriteString("updatedAt", DateTimeOffset.UtcNow.ToString("O"));
-            writer.WriteStartArray("names");
-            foreach (var name in names)
-            {
-                writer.WriteStringValue(name);
-            }
-
-            writer.WriteEndArray();
-            writer.WriteEndObject();
-            await writer.FlushAsync(token);
+            await IconIndexCache.WriteAsync(_id, _repo, names, CancellationToken.None);
         }
         catch (Exception ex)
         {
@@ -319,9 +219,9 @@ public sealed class RepoIconSource : IconSource
     private async Task<List<string>> DownloadNamesAsync(CancellationToken token)
     {
         // 依次尝试三条路，任意一条成功就用它（结果都会落盘缓存 7 天）：
-        // 1. GitHub API 两段式树：只列 svg 这一个目录（约 2 个请求、1~2 秒），但共享匿名额度 60 次/小时；
-        // 2. ungh.cc：无需 token、单独一个 JSON 列出全仓文件（约 2~5MB、2~5 秒），额度用光时的替补；
-        // 3. GitHub API 递归整仓：最后兜底（selfh.st 有 11MB，慢）。
+        // 1. GitHub API 两段式树：只列一个目录（约 2 个请求、1~2 秒），但共享匿名额度 60 次/小时；
+        // 2. ungh.cc：无需 token、单独一个 JSON 列出全仓文件（2~5MB），额度用光时的替补；
+        // 3. GitHub API 递归整仓：最后兜底。
         var names = await TryDownloadFromSubtreeAsync(token);
         if (names is not null)
         {
@@ -364,7 +264,7 @@ public sealed class RepoIconSource : IconSource
                 return null;
             }
 
-            var prefix = _folder.Trim('/') + "/";
+            var prefix = _folder + "/";
             var names = new List<string>();
 
             foreach (var node in files.EnumerateArray())
@@ -383,7 +283,14 @@ public sealed class RepoIconSource : IconSource
                     continue;
                 }
 
-                var name = Path.GetFileNameWithoutExtension(path);
+                // 只取该目录这一层，子目录里的不算（ungh 给的是全仓路径）。
+                var rest = path[prefix.Length..];
+                if (rest.Contains('/'))
+                {
+                    continue;
+                }
+
+                var name = Path.GetFileNameWithoutExtension(rest);
                 if (!string.IsNullOrEmpty(name))
                 {
                     names.Add(name);
@@ -407,26 +314,40 @@ public sealed class RepoIconSource : IconSource
     {
         try
         {
-            var folder = _folder.Trim('/');
-            var rootUrl = $"https://api.github.com/repos/{_repo}/git/trees/{_branch}";
-            using var root = await GetJsonAsync(rootUrl, token).ConfigureAwait(false);
-            if (root is null ||
-                !root.RootElement.TryGetProperty("tree", out var rootTree) ||
-                rootTree.ValueKind != JsonValueKind.Array)
-            {
-                return null;
-            }
+            var segments = _folder.Split('/', StringSplitOptions.RemoveEmptyEntries);
 
+            var url = $"https://api.github.com/repos/{_repo}/git/trees/{_branch}";
             string? sha = null;
-            foreach (var node in rootTree.EnumerateArray())
+
+            for (var i = 0; i < segments.Length; i++)
             {
-                if (node.TryGetProperty("path", out var pathNode) &&
-                    string.Equals(pathNode.GetString(), folder, StringComparison.OrdinalIgnoreCase) &&
-                    node.TryGetProperty("sha", out var shaNode))
+                using var doc = await GetJsonAsync(url, token).ConfigureAwait(false);
+                if (doc is null ||
+                    !doc.RootElement.TryGetProperty("tree", out var tree) ||
+                    tree.ValueKind != JsonValueKind.Array)
                 {
-                    sha = shaNode.GetString();
-                    break;
+                    return null;
                 }
+
+                string? next = null;
+                foreach (var node in tree.EnumerateArray())
+                {
+                    if (node.TryGetProperty("path", out var pathNode) &&
+                        string.Equals(pathNode.GetString(), segments[i], StringComparison.OrdinalIgnoreCase) &&
+                        node.TryGetProperty("sha", out var shaNode))
+                    {
+                        next = shaNode.GetString();
+                        break;
+                    }
+                }
+
+                if (string.IsNullOrEmpty(next))
+                {
+                    return null;
+                }
+
+                sha = next;
+                url = $"https://api.github.com/repos/{_repo}/git/trees/{sha}";
             }
 
             if (string.IsNullOrEmpty(sha))
@@ -434,8 +355,7 @@ public sealed class RepoIconSource : IconSource
                 return null;
             }
 
-            var dirUrl = $"https://api.github.com/repos/{_repo}/git/trees/{sha}";
-            using var dir = await GetJsonAsync(dirUrl, token).ConfigureAwait(false);
+            using var dir = await GetJsonAsync(url, token).ConfigureAwait(false);
             if (dir is null ||
                 !dir.RootElement.TryGetProperty("tree", out var dirTree) ||
                 dirTree.ValueKind != JsonValueKind.Array)
@@ -478,7 +398,7 @@ public sealed class RepoIconSource : IconSource
 
     private List<string> CollectNames(JsonElement tree, bool relativePaths)
     {
-        var prefix = _folder.Trim('/') + "/";
+        var prefix = _folder + "/";
         var names = new List<string>();
 
         foreach (var node in tree.EnumerateArray())
@@ -501,7 +421,7 @@ public sealed class RepoIconSource : IconSource
                 continue;
             }
 
-            var name = Path.GetFileNameWithoutExtension(path);
+            var name = Path.GetFileNameWithoutExtension(relativePaths ? path : path[prefix.Length..]);
             if (!string.IsNullOrEmpty(name))
             {
                 names.Add(name);
@@ -529,7 +449,7 @@ public sealed class RepoIconSource : IconSource
         return await JsonDocument.ParseAsync(stream, cancellationToken: token).ConfigureAwait(false);
     }
 
-    private static string Normalize(string value)
+    internal static string Normalize(string value)
     {
         var buffer = new System.Text.StringBuilder(value.Length);
         foreach (var ch in value)
@@ -548,10 +468,9 @@ public sealed class RepoIconSource : IconSource
     }
 
     /// <summary>google-chrome → Google Chrome；chrome_canary → Chrome Canary。</summary>
-    private static string Prettify(string raw)
+    internal static string Prettify(string raw)
     {
         var parts = raw.Replace('_', ' ').Replace('-', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries);
         return string.Join(' ', parts.Select(p => p.Length <= 1 ? p.ToUpperInvariant() : char.ToUpperInvariant(p[0]) + p[1..]));
     }
 }
-

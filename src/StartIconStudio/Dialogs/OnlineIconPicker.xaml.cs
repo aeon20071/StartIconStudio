@@ -54,7 +54,7 @@ public sealed partial class OnlineIconPicker : UserControl
             Content = "全部来源",
             Tag = IconSearchService.AllSourcesId,
         };
-        ToolTipService.SetToolTip(all, "合并 Iconify、Dashboard Icons、selfh.st、App Store 的结果");
+        ToolTipService.SetToolTip(all, "合并 App Store、VectorLogoZone、SVG Logos、LobeHub、Dashboard Icons、selfh.st 的结果");
         SourceBox.Items.Add(all);
 
         foreach (var source in IconSearchService.Sources)

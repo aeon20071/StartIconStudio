@@ -12,7 +12,7 @@ namespace StartIconStudio.Services;
 /// </summary>
 internal static class CommandLine
 {
-    private static readonly string[] Commands = { "--list", "--apply", "--revert", "--pack" };
+    private static readonly string[] Commands = { "--list", "--apply", "--revert", "--pack", "--search-test" };
 
     public static bool TryHandle()
     {
@@ -25,14 +25,13 @@ internal static class CommandLine
         var command = argv[0].ToLowerInvariant();
         var options = Parse(argv.Skip(1));
 
-        // --pack 的路径通常紧跟在命令后面（StartIconStudio.exe --pack <路径>），
-        // 这种裸参数不带头，Parse 会跳过，这里补回成 --pack 的值。
-        if (command == "--pack" && !options.ContainsKey("--pack"))
+        // 裸参数（不带 -- 头）会被 Parse 跳过，--pack 与 --search-test 习惯直接跟路径/关键词，这里补回来。
+        if ((command == "--pack" || command == "--search-test") && !options.ContainsKey(command))
         {
             var positional = argv.Skip(1).FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal));
             if (!string.IsNullOrWhiteSpace(positional))
             {
-                options["--pack"] = positional;
+                options[command] = positional;
             }
         }
 
@@ -52,6 +51,9 @@ internal static class CommandLine
                 case "--pack":
                     ApplyPack(options);
                     break;
+                case "--search-test":
+                    SearchTest(options);
+                    break;
             }
         }
         catch (Exception ex)
@@ -64,8 +66,63 @@ internal static class CommandLine
         return true;
     }
 
-    private static void List(Dictionary<string, string?> options)
+    /// <summary>调试命令：--search-test "关键词"，列出各源命中数与取图成功数，结果写到 search-test.txt。</summary>
+    private static void SearchTest(Dictionary<string, string?> options)
     {
+        var lines = new List<string>();
+        void Log(string text)
+        {
+            lock (lines)
+            {
+                lines.Add(text);
+            }
+
+            Emit(text);
+        }
+
+        var query = options.GetValueOrDefault("--search-test") ?? "chrome";
+        var okCount = 0;
+
+        // 必须离开 UI 线程：WinUI 的同步上下文会让 GetResult() 死锁。
+        Task.Run(async () =>
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+            var icons = await IconSearchService.SearchAsync(query, null, 60, cts.Token);
+
+            foreach (var group in icons.GroupBy(i => i.SourceId))
+            {
+                Log($"[源] {group.Key} = {group.Count()} 条");
+            }
+
+            Log($"合计 {icons.Count} 条，通知：{IconSearchService.LastNotice ?? "（无）"}");
+
+            var fetched = await IconSearchService.FetchManyAsync(icons, 256, cts.Token);
+            okCount = fetched.Count;
+            Log($"取图成功 {fetched.Count}/{icons.Count}");
+            foreach (var group in icons.GroupBy(i => i.SourceId))
+            {
+                Log($"[取图] {group.Key} = {group.Count(i => fetched.ContainsKey(i.FullName))}/{group.Count()}");
+            }
+
+            foreach (var icon in icons.Take(14))
+            {
+                Log($"  {icon.SourceId,-10} {icon.Label,-28} {icon.DownloadUrl}");
+            }
+        }).GetAwaiter().GetResult();
+
+        try
+        {
+            File.WriteAllLines(Path.Combine(AppPaths.Bootstrap, "search-test.txt"), lines);
+        }
+        catch
+        {
+            // 写不下就算了，控制台还有输出。
+        }
+
+        Environment.Exit(okCount > 0 ? 0 : 2);
+    }
+
+    private static void List(Dictionary<string, string?> options)    {
         var apps = StartMenuScanner.Scan();
         var customized = apps.Count(a => a.IsCustomized);
         Emit($"共 {apps.Count} 项，其中已自定义 {customized} 项。");

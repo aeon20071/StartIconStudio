@@ -34,23 +34,30 @@ public sealed class AppStoreIconSource : IconSource
             .ToArray();
 
         // 同时查国区与美区：中文应用只有国区有中文名，英文查询又在美区命中率高。
+        // 再分别查 macOS / iPad / iPhone 三个商店门类：国产软件（微信、钉钉、剪映…）
+        // 往往只在移动商店里有 1024px 方图，桌面端图标就能直接拿来用。
         var stores = new[] { "cn", "us" };
-        var tasks = stores.Select(async country =>
-        {
-            try
+        var entities = new[] { ("macSoftware", 0), ("iPadSoftware", 1), ("software", 2) };
+
+        var tasks = stores
+            .SelectMany(country => entities.Select(entity => (country, entity)))
+            .Select(async job =>
             {
-                return await QueryStoreAsync(term, country, token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                StartupDiagnostics.Write(ex);
-                return new List<(OnlineIcon Icon, string Haystack)>();
-            }
-        });
+                try
+                {
+                    var found = await QueryStoreAsync(term, job.country, job.entity.Item1, token).ConfigureAwait(false);
+                    return found.Select(i => (i.Icon, i.Haystack, Rank: job.entity.Item2)).ToList();
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    StartupDiagnostics.Write(ex);
+                    return new List<(OnlineIcon Icon, string Haystack, int Rank)>();
+                }
+            });
 
         var sets = await Task.WhenAll(tasks).ConfigureAwait(false);
         if (token.IsCancellationRequested)
@@ -58,13 +65,13 @@ public sealed class AppStoreIconSource : IconSource
             return new List<OnlineIcon>();
         }
 
-        // iTunes 的模糊搜索会把“chrome”搜出微信、QQ 这类东西，
-        // 所以这里只留名字/开发者里真的出现过查询词的结果，宁缺毋滥。
+        // iTunes 的模糊搜索会把“visual studio code”搜出 Visual Cue、Visual Math 4D 这类东西，
+        // 所以只认应用名里真的出现过查询词的条目（开发者名不算），宁缺毋滥。
         var list = sets
             .SelectMany(s => s)
-            .Where(i => tokens.Length == 0 || tokens.All(t => i.Haystack.Contains(t, StringComparison.Ordinal)))
-            .GroupBy(i => i.Icon.Name)
-            .Select(g => g.First().Icon)
+            .Where(i => tokens.Length == 0 || tokens.All(t => (i.Icon.Title ?? string.Empty).Contains(t, StringComparison.OrdinalIgnoreCase)))
+            .GroupBy(i => new string((i.Icon.Title ?? i.Icon.Name).Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant())
+            .Select(g => g.OrderBy(i => i.Rank).First().Icon)
             .ToList();
 
         var keyword = term.ToLowerInvariant();
@@ -79,10 +86,11 @@ public sealed class AppStoreIconSource : IconSource
     private async Task<List<(OnlineIcon Icon, string Haystack)>> QueryStoreAsync(
         string term,
         string country,
+        string entity,
         CancellationToken token)
     {
-        var url = $"{SearchRoot}?term={Uri.EscapeDataString(term)}&entity=macSoftware" +
-                  $"&limit=24&country={country}&media=software";
+        var url = $"{SearchRoot}?term={Uri.EscapeDataString(term)}&entity={entity}" +
+                  $"&limit=16&country={country}&media=software";
 
         var json = await NetClient.Instance.GetStringAsync(url, token).ConfigureAwait(false);
 
